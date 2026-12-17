@@ -95,16 +95,28 @@ done
 
 OC="$PROJECT_DIR/.opencode"
 mkdir -p "$OC/agents" "$OC/skills" "$OC/instructions" "$OC/templates" "$OC/commands" "$OC/scripts"
+TS="$(date +%Y%m%d-%H%M%S)"
+# Same safety net as install.py's replace_dir: never destroy existing content
+# without a timestamped backup. Backups live under .opencode/.backups/ so they
+# are never picked up by agent/skill discovery.
+backup_dir() {
+  [ -d "$1" ] || return 0
+  if [ -z "$(ls -A "$1")" ]; then rmdir "$1" 2>/dev/null || true; return 0; fi
+  mkdir -p "$OC/.backups/$TS"
+  mv "$1" "$OC/.backups/$TS/$(basename "$1")" && echo "  backed up: $(basename "$1") -> .backups/$TS/$(basename "$1")"
+}
 
 cp "$BUNDLE"/agents/*.md "$OC/agents/"
 for s in "$BUNDLE"/skills/*/; do
   [ -d "$s" ] || continue
   name="$(basename "$s")"
-  rm -rf "$OC/skills/$name"
+  backup_dir "$OC/skills/$name"
   cp -R "$s" "$OC/skills/$name"
 done
 cp "$BUNDLE/instructions/skill-auto.md" "$OC/instructions/skill-auto.md"
-rm -rf "$OC/templates" "$OC/commands" "$OC/scripts"
+backup_dir "$OC/templates"
+backup_dir "$OC/commands"
+backup_dir "$OC/scripts"
 cp -R "$BUNDLE/templates" "$OC/templates"
 [ -d "$BUNDLE/commands" ] && cp -R "$BUNDLE/commands" "$OC/commands"
 [ -d "$BUNDLE/scripts" ] && cp -R "$BUNDLE/scripts" "$OC/scripts"
@@ -141,8 +153,8 @@ if (source.providers) target.providers = Object.assign({}, source.providers, tar
 const kept = (target.instructions || []).filter(i => !String(i).replace(/\\/g, '/').endsWith('instructions/skill-auto.md'));
 target.instructions = Array.from(new Set([...kept, instr]));
 const cmd = {
-  description: 'Install/refresh DeveloperCore in this project',
-  template: 'Install or refresh DeveloperCore in the current project. If no local bundle is available, fetch the installer: curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.sh -o /tmp/dc-install.sh && bash /tmp/dc-install.sh. Verify agents, skills, instructions, templates, commands and track.mjs, then run `opencode service restart` and summarize.',
+  description: 'Install/refresh DeveloperCore in this project (accepts a GitHub repository URL)',
+  template: 'Install or refresh DeveloperCore in the current project. If the user gave a GitHub repository URL, pass it to the installer with `--repo-url <URL>`; otherwise use the local bundle. If no local bundle is available, fetch the installer: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.sh -o /tmp/dc-install.sh` then run `bash /tmp/dc-install.sh`. Then show the available models with `opencode models` and ask the user (with the `question` tool, all at once) which model each agent group should use: the verification chain (DeveloperCore + Tester — recommend the strongest available model) and the specialists (Backend/Frontend/Database/Mobile/Security — a balanced model is fine). Keep the defaults if the user accepts them. If models are chosen, rerun the installer with `--model <Agent>=<provider/model>` flags. Finish with `opencode service restart`, then give a short summary.',
   agent: 'DeveloperCore'
 };
 target.commands = Object.assign({}, target.commands || {}, { install: cmd, developercore: cmd });

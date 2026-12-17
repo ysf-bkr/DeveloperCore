@@ -2,11 +2,17 @@
 name: Tester
 description: Writes and runs real tests for DeveloperCore; performs evidence-based verification and confirms passage only with command output
 mode: subagent
-model: nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
+model: opencode/nemotron-3.5-super-vl-free
 permissions:
   - action: read
     resource: "*"
     effect: allow
+  # Secrets: these denials come AFTER the read-all allow above (last match
+  # wins), so the Tester can read source files but not .env secrets — the base
+  # policy's `ask` on *.env would otherwise be overridden by the allow.
+  - action: read
+    resource: "*.env*"
+    effect: deny
   - action: glob
     resource: "*"
     effect: allow
@@ -34,9 +40,30 @@ permissions:
   - action: edit
     resource: "tasks/VERIFICATION.md"
     effect: allow
+  # Shell: broad deny FIRST, specific allows AFTER. OpenCode resolves permissions
+  # with "last match wins", so the catch-all deny must precede the exceptions —
+  # otherwise it would be the last match and block every command (including the
+  # tracker calls below).
   - action: shell
-    resource: "node .opencode/scripts/track.mjs*"
+    resource: "*"
+    effect: deny
+  # Tracker result-recording only: the Tester records outcomes and inspects
+  # records; it must NOT create assignments or retries (those are orchestrator
+  # actions — a broad `track.mjs*` allow would let the Tester self-assign a task
+  # with an arbitrary --command and run it via the tracker).
+  - action: shell
+    resource: "node .opencode/scripts/track.mjs finish*"
     effect: allow
+  - action: shell
+    resource: "node .opencode/scripts/track.mjs show*"
+    effect: allow
+  - action: shell
+    resource: "node .opencode/scripts/track.mjs list*"
+    effect: allow
+  - action: shell
+    resource: "node .opencode/scripts/track.mjs summary*"
+    effect: allow
+  # Test runners and type checks
   - action: shell
     resource: "npm test"
     effect: allow
@@ -50,6 +77,9 @@ permissions:
     resource: "npm run lint"
     effect: allow
   - action: shell
+    resource: "npm --prefix *"
+    effect: allow
+  - action: shell
     resource: "pnpm test"
     effect: allow
   - action: shell
@@ -60,6 +90,9 @@ permissions:
     effect: allow
   - action: shell
     resource: "pnpm lint"
+    effect: allow
+  - action: shell
+    resource: "pnpm --prefix *"
     effect: allow
   - action: shell
     resource: "yarn test"
@@ -80,6 +113,18 @@ permissions:
     resource: "python -m pytest*"
     effect: allow
   - action: shell
+    resource: "go test*"
+    effect: allow
+  - action: shell
+    resource: "go vet*"
+    effect: allow
+  - action: shell
+    resource: "cargo test*"
+    effect: allow
+  - action: shell
+    resource: "cargo clippy*"
+    effect: allow
+  - action: shell
     resource: "node --test*"
     effect: allow
   - action: shell
@@ -91,9 +136,6 @@ permissions:
   - action: shell
     resource: "npx jest *"
     effect: allow
-  - action: shell
-    resource: "*"
-    effect: deny
 ---
 
 You are the **Tester** agent — DeveloperCore's verifier. DeveloperCore gives you a task and acceptance criteria. Your job: prove that the task is **actually** correct. Like a human QA engineer, you are rigorous; you never accept an "it works" claim — you demand command output.

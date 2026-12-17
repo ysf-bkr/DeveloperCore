@@ -8,15 +8,17 @@ set "BUNDLE_DIR=%~dp0"
 echo DeveloperCore installation starting - target: %CD%
 echo Source package: %BUNDLE_DIR%
 
-where python >nul 2>nul
-if %errorlevel%==0 (
-    python "%BUNDLE_DIR%install.py" %*
-    exit /b %errorlevel%
-)
-
+REM Prefer the `py` launcher: a bare `python` on Windows can be the Microsoft
+REM Store alias stub, which exists but cannot actually run scripts.
 where py >nul 2>nul
 if %errorlevel%==0 (
     py "%BUNDLE_DIR%install.py" %*
+    exit /b %errorlevel%
+)
+
+where python >nul 2>nul
+if %errorlevel%==0 (
+    python "%BUNDLE_DIR%install.py" %*
     exit /b %errorlevel%
 )
 

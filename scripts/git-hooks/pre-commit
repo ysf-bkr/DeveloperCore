@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# DeveloperCore pre-commit hook — runs the full verification suite (24 checks)
+# DeveloperCore pre-commit hook — runs the full verification suite (syntax,
+# installs, tracker gates, security scan gates, cross-file consistency gate)
 # before every commit. Bypass (emergency only): git commit --no-verify
 #
 # Activate in a clone with:

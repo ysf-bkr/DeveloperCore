@@ -1,4 +1,4 @@
-#Requires -Version 5.0
+﻿#Requires -Version 5.0
 # DeveloperCore installer — Windows (PowerShell)
 # Python varsa install.py, yoksa native PowerShell fallback (ConvertFrom-Json).
 
@@ -78,17 +78,31 @@ try {
     $OC = "$ProjectDir\.opencode"
     New-Item -ItemType Directory -Force -Path "$OC\agents","$OC\skills","$OC\instructions","$OC\templates","$OC\commands","$OC\scripts" | Out-Null
 
+    $BackupRoot = "$OC\.backups"
+    $Ts = Get-Date -Format "yyyyMMdd-HHmmss"
+    function Backup-Dir([string]$Path) {
+        # Same safety net as install.py's replace_dir: never destroy existing
+        # content without a timestamped backup under .opencode\.backups\ so it
+        # is never picked up by agent/skill/command discovery.
+        if (-not (Test-Path $Path)) { return }
+        if (-not (Get-ChildItem $Path -Force)) { Remove-Item $Path -Force; return }
+        New-Item -ItemType Directory -Force -Path "$BackupRoot\$Ts" | Out-Null
+        $leaf = Split-Path $Path -Leaf
+        Move-Item $Path "$BackupRoot\$Ts\"
+        Write-Host "  backed up: $leaf -> .backups\$Ts\$leaf"
+    }
+
     Copy-Item "$Bundle\agents\*.md" "$OC\agents\" -Force
     foreach ($s in (Get-ChildItem "$Bundle\skills" -Directory)) {
         $dst = "$OC\skills\$($s.Name)"
-        if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+        Backup-Dir $dst
         Copy-Item $s.FullName $dst -Recurse -Force
     }
     Copy-Item "$Bundle\instructions\skill-auto.md" "$OC\instructions\skill-auto.md" -Force
     foreach ($d in @("templates","commands","scripts")) {
         if (Test-Path "$Bundle\$d") {
             $dst = "$OC\$d"
-            if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+            Backup-Dir $dst
             Copy-Item "$Bundle\$d" $dst -Recurse -Force
         }
     }
@@ -103,9 +117,12 @@ try {
         if (-not $map.ContainsKey($agent)) { Write-Warning "unknown agent $agent"; continue }
         $f = "$OC\agents\$($map[$agent])"
         if (Test-Path $f) {
-            $text = Get-Content $f -Raw
+            # [System.IO.File] handles BOM-less UTF-8 correctly on PS 5.1;
+            # Get-Content/Set-Content default to ANSI there and would corrupt
+            # the UTF-8 agent files (em dashes etc.). WriteAllText = UTF-8 no BOM.
+            $text = [System.IO.File]::ReadAllText($f)
             $text = $text -replace "(?m)^model:\s*\S+", "model: $spec"
-            Set-Content $f $text -NoNewline
+            [System.IO.File]::WriteAllText($f, $text)
             Write-Host "  model set: $agent -> $spec"
         }
     }
@@ -113,11 +130,21 @@ try {
     # JSON merge (native PowerShell)
     $cfgPath = "$ProjectDir\opencode.json"
     $target = @{}
-    if (Test-Path $cfgPath) { $target = Get-Content $cfgPath -Raw | ConvertFrom-Json }
+    if (Test-Path $cfgPath) { $target = [System.IO.File]::ReadAllText($cfgPath) | ConvertFrom-Json }
     if (-not $target.'$schema') { $target | Add-Member -NotePropertyName '$schema' -NotePropertyValue 'https://opencode.ai/config.json' -Force }
     $source = @{}
-    if (Test-Path $GlobalCfg) { $source = Get-Content $GlobalCfg -Raw | ConvertFrom-Json }
-    if ($source.providers) { $target | Add-Member -NotePropertyName providers -NotePropertyValue $source.providers -Force }
+    if (Test-Path $GlobalCfg) { $source = [System.IO.File]::ReadAllText($GlobalCfg) | ConvertFrom-Json }
+    if ($source.providers) {
+        # Global providers form the base; the project's own provider entries win
+        # wholesale (same semantics as install.py / install.sh — never silently
+        # rewrite a project's provider config).
+        $merged = [ordered]@{}
+        foreach ($p in $source.providers.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+        if ($target.providers) {
+            foreach ($p in $target.providers.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+        }
+        $target | Add-Member -NotePropertyName providers -NotePropertyValue $merged -Force
+    }
     $instr = ".opencode/instructions/skill-auto.md"
     $existing = @()
     if ($target.instructions) { $existing = @($target.instructions) }
@@ -125,17 +152,25 @@ try {
     $existing = @($existing | Where-Object { $_ -notmatch 'instructions[\\/]skill-auto\.md$' })
     if ($existing -notcontains $instr) { $existing += $instr }
     $target | Add-Member -NotePropertyName instructions -NotePropertyValue $existing -Force
+    # Canonical /install command text — same wording as install.py / install.sh
+    # (only the platform-specific fetch command differs; keep the three in sync).
+    $fetchCmd = "curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.ps1 -o $env:TEMP\dc-install.ps1 && powershell -ExecutionPolicy Bypass -File $env:TEMP\dc-install.ps1"
+    $template = @'
+Install or refresh DeveloperCore in the current project. If the user gave a GitHub repository URL, pass it to the installer with `--repo-url <URL>`; otherwise use the local bundle. If no local bundle is available, fetch the installer: `%FETCH%` then run it. Then show the available models with `opencode models` and ask the user (with the `question` tool, all at once) which model each agent group should use: the verification chain (DeveloperCore + Tester — recommend the strongest available model) and the specialists (Backend/Frontend/Database/Mobile/Security — a balanced model is fine). Keep the defaults if the user accepts them. If models are chosen, rerun the installer with `--model <Agent>=<provider/model>` flags. Finish with `opencode service restart`, then give a short summary.
+'@
     $cmd = [ordered]@{
-        description = "Install/refresh DeveloperCore in this project"
-        template = "Install or refresh DeveloperCore in the current project. If no local bundle is available, fetch the installer: curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.ps1 -o $env:TEMP\\dc-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\\dc-install.ps1. Verify agents, skills, instructions, templates, commands and track.mjs, then run ``opencode service restart`` and summarize."
-        agent = "DeveloperCore"
+        description = 'Install/refresh DeveloperCore in this project (accepts a GitHub repository URL)'
+        template = $template.Replace('%FETCH%', $fetchCmd)
+        agent = 'DeveloperCore'
     }
     $commands = @{}
     if ($target.commands) { $commands = $target.commands }
     $commands | Add-Member -NotePropertyName install -NotePropertyValue $cmd -Force
     $commands | Add-Member -NotePropertyName developercore -NotePropertyValue $cmd -Force
     $target | Add-Member -NotePropertyName commands -NotePropertyValue $commands -Force
-    $target | ConvertTo-Json -Depth 20 | Set-Content $cfgPath -Encoding UTF8
+    # UTF-8 WITHOUT BOM: Set-Content -Encoding UTF8 writes a BOM under Windows
+    # PowerShell 5.1, and strict JSON parsers reject a BOM-prefixed file.
+    [System.IO.File]::WriteAllText($cfgPath, (($target | ConvertTo-Json -Depth 100) + "`n"))
 
     Write-Host "DeveloperCore installation complete (PowerShell fallback): $ProjectDir"
     Write-Host "  agents: $((Get-ChildItem "$OC\agents").Name -join ' ')"

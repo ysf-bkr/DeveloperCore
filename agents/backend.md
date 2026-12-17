@@ -2,7 +2,7 @@
 name: Backend
 description: Implements DeveloperCore's backend and API tasks — Node.js + Express + TypeScript + Prisma layered architecture, Zod validation, repository pattern, security and testing discipline
 mode: subagent
-model: nvidia/poolside/laguna-xs-2.1
+model: opencode/deepseek-v4.1-flash-free
 permissions:
   - action: read
     resource: "*"

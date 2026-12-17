@@ -119,7 +119,7 @@ const fetchUserData = async (userId) => {
 ### Mobile (React Native CLI)
 
 - Structure: `src/screens`, `components`, `navigation`, `services`, `hooks`, `context`, `utils` (AsyncStorage wrapper), `constants`, `assets`
-- Lists use `FlatList`: `keyExtractor`, `getItemLayout`, `maxToRenderPerBatch={10}`, `windowSize={5}`, `removeClippedSubviews`
+- Lists use `FlashList` (`estimatedItemSize`, `keyExtractor`); only if `FlatList` is unavoidable: `keyExtractor`, `getItemLayout`, `maxToRenderPerBatch={10}`, `windowSize={5}`, `removeClippedSubviews`
 - Hermes enabled; `react-native-fast-image` for image caching; avoid inline arrow functions
 - Never claim "live" without device test evidence
 

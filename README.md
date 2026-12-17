@@ -1,5 +1,7 @@
 # DeveloperCore
 
+**Sürüm / Version: 0.1.0**
+
 **OpenCode için çok ajanlı, kanıt odaklı yazılım geliştirme orkestratörü.**
 
 **Kimin için?** Tek geliştiriciler ve küçük ekipler (1–5 kişi) için tasarlandı; özellikle her adımın komut çıktısıyla kanıtlandığı, "çalışıyor" iddiasının bedelinin ödendiği işler: uyum/regülasyon gerektiren projeler, SLA taahhütlü servisler, teknik borç temizliği. Kurumsal ölçek (100+ görev, paralel takım, çok kullanıcılı akış) bilinçli olarak kapsam dışıdır.
@@ -52,18 +54,18 @@ Bir görev ancak Tester'ın komut çıktısı üretmesiyle "geçti" sayılır. �
 
 **Desteklenen stack'ler (skill bazlı disiplin):** Node.js/Express/TypeScript/Prisma (`backend-dev-guidelines`), **Go** (`go-backend`), **Rust** (`rust-backend`), **React** (`react-frontend`), **Vue 3** (`vue-frontend`), **Next.js** (`nextjs-fullstack`), **TypeScript strict** (`typescript`), **React Native CLI/Expo** (`react-native-best-practices`). Proje `AGENTS.md`'si stack'i beyan eder; ilgili stack skill'inin kuralları ve doğrulama komutları **bağlayıcıdır**. Mevcut projelerde ise tersine: projenin kendi mevcut konvensiyonları skill varsayılanlarını yener — skill'ler kalite tabanıdır, kalıp değil. Orkestratör açılışta stack'i proje dosyalarından (`go.mod`, `Cargo.toml`, `package.json`, `next.config.*`…) tespit eder.
 
-Modeller kullanıcıya özeldir: kurulum, `opencode models` listesinden gerçek listeyle çözümler; paketteki varsayılan o makinede yoksa otomatik olarak erişilebilir bir model seçer ve uyarır.
+**Varsayılan modeller OpenCode ile birlikte gelen ücretsiz `opencode/*` modelleridir** — API anahtarı gerektirmezler, her kurulumda kutudan çıkar: doğrulama zinciri (DeveloperCore + Tester) `opencode/nemotron-3.5-super-vl-free`, uzmanlar `opencode/deepseek-v4.1-flash-free` kullanır. Kurulum yine de `opencode models` listesinden gerçek listeyle çözümler; paketteki varsayılan o makinede yoksa otomatik olarak erişilebilir bir model seçer ve uyarır.
 
 ### İki modelli yapı
 
 Ajanlar iki gruba ayrılır ve kurulumda her grup için ayrı model seçilir:
 
-| Grup | Ajanlar | Rol | Öneri |
-|---|---|---|---|
-| **Doğrulama zinciri** | DeveloperCore (orkestratör) + Tester | Planlar, denetler, PASS verir — kanıt zincirinin güvenliği bu iki role bağlı | **En güçlü erişilebilir modeli seçin** |
-| **Uzmanlar** | Backend, Frontend, Database, Mobile, Security | Kodu yazar; çıktıları zaten Tester tarafından kanıtlanır | Dengeli/ekonomik model yeterli |
+| Grup | Ajanlar | Rol | Varsayılan | Öneri |
+|---|---|---|---|---|
+| **Doğrulama zinciri** | DeveloperCore (orkestratör) + Tester | Planlar, denetler, PASS verir — kanıt zincirinin güvenliği bu iki role bağlı | `opencode/nemotron-3.5-super-vl-free` | **En güçlü erişilebilir modeli seçin** |
+| **Uzmanlar** | Backend, Frontend, Database, Mobile, Security | Kodu yazar; çıktıları zaten Tester tarafından kanıtlanır | `opencode/deepseek-v4.1-flash-free` | Dengeli/ekonomik model yeterli |
 
-Aynı grubun ajanları aynı modeli paylaşır; iki farklı model kullanmak zorunda değilsiniz (tek model de geçerli). Paketteki varsayılanlar yalnızca bir başlangıç noktasıdır — kurulum her makinede gerçek model listenize göre yeniden çözümlenir.
+Aynı grubun ajanları aynı modeli paylaşır; iki farklı model kullanmak zorunda değilsiniz (tek model de geçerli). Varsayılanlar yalnızca bir başlangıç noktasıdır — kurulum her makinede gerçek model listenize göre yeniden çözümlenir.
 
 ## Kurulum
 
@@ -106,8 +108,9 @@ Her alt-ajan ataması `.opencode/tasks.db`'ye yazılır: ajan, görev, durum, **
 
 **Zorlayıcı kurallar (tracker kodında):**
 - `PASS` yalnızca **Tester kaydında** verilebilir; doğrulama komutu **atanınca `--command` ile kaydedilir** ve tracker o komutu **kendisi çalıştırır** — exit code 0 değilse PASS reddedilir; `true` gibi sonradan uydurulmuş komut kayıtlıyla eşleşmezse reddedilir
-- Uzman kayıtları `implemented` ile biter; Tester geçince otomatik `PASS` alır ("via Tester #id")
-- `FAIL` somut neden ister; her deneme ayrı kayıt; **(görev, ajan) başına en fazla 3 deneme** — sonra insana döner
+- Uzman kayıtları `implemented` ile biter; Tester geçince **yalnızca `implemented` durumundaki** uzman kayıtları otomatik `PASS` alır ("via Tester #id" — uzmanın kendi uygulama notu korunur); hiç başlanmamış (`assigned`/`running`) kayıt asla PASS olmaz, orkestratöre açıkça bildirilir
+- `FAIL` somut neden ister; **FAIL edilmiş kayda `retry` açmadan yeniden FAIL yazılamaz** (eski başarısızlık nedeni asla ezilmez); her deneme ayrı kayıt; **(görev kimliği, ajan) başına en fazla 3 deneme** — sonra insana döner
+- Görev kimliği (`task_ref`) TODO maddesinin **stabil kimliğidir** (`TASK-N`) ve her atamada birebir aynı kullanılır — yeniden yazılırsa (paraphrase) deneme sayacı sıfırlanır
 
 | Komut | İşlev |
 |---|---|
@@ -145,11 +148,12 @@ DeveloperCore/
 ├── agents/          # 7 ajan tanımı
 ├── skills/          # 15 skill (Node/TS/Go/Rust, React/Vue/Next/RN, security, test...)
 ├── commands/        # 7 slash komutu (/tasks, /task-*, /security-scan)
-├── scripts/         # track.mjs + security-check.mjs
+├── scripts/         # track.mjs + security-check.mjs + verify.sh + check-consistency.mjs
 ├── instructions/    # skill-auto.md (otomatik skill eşleştirme)
-├── templates/       # AGENTS.md house rules + tasks/ file templates
-└── tasks/           # TODO/STATUS/VERIFICATION/DONE şablonları (referans)
+└── templates/       # AGENTS.md house rules + tasks/ dosya şablonları
 ```
+
+(`tasks/` dizini repo'da değil: kurulumda hedef projeye kopyalanmaz, orkestratör ihtiyaç duyunca şablonlardan üretir.)
 
 ## Kanıtlanmış uçtan uca akış
 
@@ -177,7 +181,7 @@ Aynı oturumda negatif yollar da doğrulandı: uzman kaydında PASS reddi, `true
 | Uygulama | Express 5 ESM app + gerçek supertest entegrasyon testi yazıldı (mock yok) |
 | Kanıt zinciri | `finish 1 implemented` → `finish 2 PASS`: **tracker komutu kendisi çalıştırdı**, exit=0, Backend otomatik yayıldı |
 | Dosya üretimi | TODO (işaretli) + STATUS + VERIFICATION + DONE şablonlardan üretildi |
-| Model | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (orkestratör varsayılanı) |
+| Model | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (test günündeki model; 0.1.0'dan beri varsayılan `opencode/nemotron-3.5-super-vl-free`) |
 
 Not: Ajan bu görevde işi subagent'lara devretmek yerine kendisi yaptı (ikisi de izin verilen yollar); `subagent` allow kurallarının 6 uzman için de tanımlı olduğu statik denetimle doğrulandı.
 
@@ -213,7 +217,7 @@ Komut başarısız olsaydı (exit ≠ 0) tracker otomatik FAIL yazardı ve çık
 - Doğrulamalar tek makine/tek oturumda yapıldı; bağımsız kullanıcı deneyimi henüz sınırlı
 - Uçtan uca test tek bir mini projede (Users API, 11 test) yapıldı; büyük/kurumsal ölçek (paralel görevler, çok kullanıcılı akış, uzun süreli hafıza) henüz tasarım dışı
 - Tester'ın shell izinleri test komutlarına kısıtlandı, ancak komut desenleriyle izin verme tam bir güvenlik sınırı değildir — kararlı bir ajan yine yöntem bulabilir
-- Orkestratör ve Tester varsayılan olarak aynı, nispeten küçük modeli kullanır; kritik işlerde `/install` ile daha güçlü modeller seçilmesi önerilir
+- Varsayılan modeller OpenCode ile birlikte gelen ücretsiz `opencode/*` modelleridir (orkestratör+Tester: `nemotron-3.5-super-vl-free`, uzmanlar: `deepseek-v4.1-flash-free`) — ücretsiz başlangıç noktasıdır; kritik işlerde `/install` ile erişilebilir en güçlü modellerin seçilmesi önerilir
 
 ## Lisans ve atıflar
 
@@ -244,6 +248,8 @@ A task passes only when Tester produces command output. Claims are not accepted 
 ## Agents
 
 See the Turkish table above — the roster is identical: DeveloperCore (primary) + Backend / Frontend / Database / Mobile / Security / Tester (subagents), each with its required skill. Models resolve per user from `opencode models`.
+
+**Bundled defaults are OpenCode's free `opencode/*` models** — they work out of the box with no API key: `opencode/nemotron-3.5-super-vl-free` for the verification chain (DeveloperCore + Tester) and `opencode/deepseek-v4.1-flash-free` for the specialists. If a bundled default is not available on a machine, the installer automatically picks an accessible model and warns.
 
 **Two-model setup:** agents split into two groups, each with its own model at install time — **verification chain** (DeveloperCore + Tester: pick the strongest available model; the evidence chain's reliability depends on them) and **specialists** (Backend/Frontend/Database/Mobile/Security: a balanced model is fine — their output is proven by the Tester anyway). A single model for everything is also valid.
 
@@ -276,8 +282,9 @@ Every subagent assignment lands in `.opencode/tasks.db` — agent, task, status,
 
 **Enforced rules (in tracker code):**
 - `PASS` exists only on **Tester records**; the verification command is **recorded at assign time** (`--command`) and the tracker **runs that exact command itself** — no exit code 0, no PASS; an ad-hoc command (e.g. `true`) is rejected as a mismatch
-- Specialist records end in `implemented`; they are marked PASS automatically when the Tester record passes ("via Tester #id")
-- `FAIL` requires a concrete reason; retries are separate records; **max 3 attempts per (task, agent)** — then it stops and escalates to the user
+- Specialist records end in `implemented`; only records that actually reached `implemented` are marked PASS automatically when the Tester record passes ("via Tester #id" — the specialist's own note is preserved); a record still `assigned`/`running` is never marked PASS and the orchestrator is told
+- `FAIL` requires a concrete reason; an already-FAIL record cannot be FAILed again without `retry` (the previous reason is never overwritten); retries are separate records; **max 3 attempts per (task id, agent)** — then it stops and escalates to the user
+- The task id (`task_ref`) is the TODO item's **stable id** (`TASK-N`), used verbatim in every assign — rewording it resets the attempt counter
 
 Slash commands: `/tasks`, `/task-add`, `/task-filter`, `/task-show`, `/task-finish <id> PASS "<command>"` (tracker executes it), `/task-finish <id> FAIL "<reason>"`, `/task-retry`, plus `/security-scan` (optional static scan — see below). Manual: `node .opencode/scripts/track.mjs …`; env overrides: `DEVELOPERCORE_TRACK_DB`, `DEVELOPERCORE_CMD_TIMEOUT`, `DEVELOPERCORE_MAX_ATTEMPTS`.
 
@@ -295,7 +302,7 @@ Validated 2026-12-17 on a real mini project (Users API: Express 5 + `node:sqlite
 
 ## Live agent test (real OpenCode session)
 
-On 2026-12-17 the DeveloperCore agent ran the full flow in a **real OpenCode session** (`opencode run --agent DeveloperCore`) — not a simulation: it read AGENTS.md + docs, picked TASK-1 from tasks/TODO.md, opened both tracker records itself with correct `track.mjs` syntax (`--command` locked at assign time), wrote an Express 5 ESM app + real supertest integration test (no mocks), recorded `finish 1 implemented` → `finish 2 PASS` (the tracker executed the command itself, exit 0, Backend auto-propagated), and generated TODO/STATUS/VERIFICATION/DONE from the bundled templates. Model: `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b`. Note: the agent implemented the work itself instead of delegating to subagents (both are permitted paths); `subagent` allow rules for all 6 specialists were verified by static audit against the OpenCode V2 docs.
+On 2026-12-17 the DeveloperCore agent ran the full flow in a **real OpenCode session** (`opencode run --agent DeveloperCore`) — not a simulation: it read AGENTS.md + docs, picked TASK-1 from tasks/TODO.md, opened both tracker records itself with correct `track.mjs` syntax (`--command` locked at assign time), wrote an Express 5 ESM app + real supertest integration test (no mocks), recorded `finish 1 implemented` → `finish 2 PASS` (the tracker executed the command itself, exit 0, Backend auto-propagated), and generated TODO/STATUS/VERIFICATION/DONE from the bundled templates. Model: `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (the model configured that day; bundled defaults have been OpenCode free models since 0.1.0). Note: the agent implemented the work itself instead of delegating to subagents (both are permitted paths); `subagent` allow rules for all 6 specialists were verified by static audit against the OpenCode V2 docs.
 
 ## Sample session (real output)
 
@@ -327,4 +334,5 @@ If the command failed (exit ≠ 0) the tracker would record FAIL automatically w
 - Windows scripts: syntax-checked only, never run on real Windows
 - TokenEconomizer's OpenCode support is upstream-experimental
 - `track.mjs` needs Node >= 22.5 (`node:sqlite`) — always present alongside OpenCode
+- Default models are OpenCode's free `opencode/*` models (`nemotron-3.5-super-vl-free` for orchestrator+Tester, `deepseek-v4.1-flash-free` for specialists) — a free starting point; for critical work pick the strongest available models via `/install`
 - All validation happened on one machine/session; independent-user experience is limited

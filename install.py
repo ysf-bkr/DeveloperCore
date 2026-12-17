@@ -41,15 +41,18 @@ AGENT_FILES = {
     "Tester": "tester.md",
 }
 
+# Canonical /install command text. The bash and PowerShell fallbacks embed the
+# same wording (only the platform-specific fetch command differs) — keep the
+# three in sync; scripts/check-consistency.mjs + verify.sh guard the shared parts.
 INSTALL_COMMAND = {
     "description": "Install/refresh DeveloperCore in this project (accepts a GitHub repository URL)",
     "template": (
         "Install or refresh DeveloperCore in the current project. "
-        "If no local DeveloperCore bundle is available, fetch the installer: "
+        "If the user gave a GitHub repository URL, pass it to the installer with `--repo-url <URL>`; "
+        "otherwise use the local bundle. "
+        "If no local bundle is available, fetch the installer: "
         "`curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.py -o /tmp/dc-install.py` "
-        "then run `python3 /tmp/dc-install.py --repo-url https://github.com/ysf-bkr/DeveloperCore.git` "
-        "(no Python: fetch install.sh the same way and run it with bash). "
-        "If the user gave a repository URL, use it instead. "
+        "then run `python3 /tmp/dc-install.py` (no Python: fetch install.sh the same way and run it with bash). "
         "Then show the available models with `opencode models` and ask the user "
         "(with the `question` tool, all at once) which model each agent group should use: "
         "the verification chain (DeveloperCore + Tester — recommend the strongest available model) "
@@ -103,19 +106,12 @@ def merge_into(target: dict, source: dict) -> None:
                     cur.append(item)
             target["instructions"] = cur
         elif key == "providers":
-            providers = dict(target.get("providers", {}))
-            for pid, pconf in value.items():
-                if pid in providers:
-                    existing = dict(providers[pid])
-                    models = dict(existing.get("models", {}))
-                    models.update(pconf.get("models", {}))
-                    existing["models"] = models
-                    for k, v in pconf.items():
-                        if k != "models" and k not in existing:
-                            existing[k] = v
-                    providers[pid] = existing
-                else:
-                    providers[pid] = pconf
+            # Global providers form the base; the project's own provider entries
+            # win wholesale (same semantics as the install.sh / install.ps1
+            # fallbacks). Never silently rewrite a project's provider config.
+            providers = dict(value)
+            for pid, pconf in (target.get("providers") or {}).items():
+                providers[pid] = pconf
             target["providers"] = providers
         elif key == "commands":
             commands = dict(target.get("commands", {}))
@@ -280,13 +276,19 @@ def install_tokeneconomizer() -> bool:
     return linked
 
 
-def replace_dir(src: Path, dst: Path) -> None:
-    """Replace dst with src, backing up any existing user content first."""
+def replace_dir(src: Path, dst: Path, backup_root: Path) -> None:
+    """Replace dst with src, backing up any existing user content first.
+
+    Backups go under <backup_root>/<timestamp>/<name> — i.e. .opencode/.backups/
+    — so they are never picked up by agent/skill/command discovery (same
+    behaviour as the install.sh and install.ps1 fallbacks).
+    """
     if dst.exists():
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-        backup = dst.parent / f"{dst.name}.backup-{ts}"
+        backup = backup_root / ts / dst.name
+        backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(dst, backup)
-        print(f"  backed up: {dst.name} -> {backup.name}")
+        print(f"  backed up: {dst.name} -> .backups/{ts}/{dst.name}")
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
 
@@ -345,9 +347,10 @@ def main() -> int:
         for src in sorted((bundle / "agents").glob("*.md")):
             shutil.copy2(src, oc / "agents" / src.name)
 
+        backup_root = oc / ".backups"
         for src in sorted((bundle / "skills").iterdir()):
             if src.is_dir():
-                replace_dir(src, oc / "skills" / src.name)
+                replace_dir(src, oc / "skills" / src.name, backup_root)
 
         instr_src = bundle / "instructions" / "skill-auto.md"
         instr_dst = oc / "instructions" / "skill-auto.md"
@@ -355,17 +358,17 @@ def main() -> int:
 
         tpl_src = bundle / "templates"
         if tpl_src.is_dir():
-            replace_dir(tpl_src, oc / "templates")
+            replace_dir(tpl_src, oc / "templates", backup_root)
 
         # slash commands for the task tracker (/tasks, /task-add, /task-filter)
         cmds_src = bundle / "commands"
         if cmds_src.is_dir():
-            replace_dir(cmds_src, oc / "commands")
+            replace_dir(cmds_src, oc / "commands", backup_root)
 
         # task tracking tools (SQLite) — installed alongside agents
         scripts_src = bundle / "scripts"
         if scripts_src.is_dir():
-            replace_dir(scripts_src, oc / "scripts")
+            replace_dir(scripts_src, oc / "scripts", backup_root)
 
         # tasks/ is created by DeveloperCore in-project, never copied by the installer
         for legacy in ("dedecore.md", "dededeveloper.md", "dedetester.md"):
@@ -393,7 +396,7 @@ def main() -> int:
         print("  skills:", [p.name for p in sorted((oc / 'skills').iterdir()) if p.is_dir()])
         print("  instructions:", instr_dst)
         print("  templates:", [p.name for p in sorted((oc / 'templates').glob('*.md'))] if (oc / 'templates').is_dir() else "none")
-        print("  scripts:", [p.name for p in sorted((oc / 'scripts').glob('*.py'))] if (oc / 'scripts').is_dir() else "none")
+        print("  scripts:", sorted(p.name for p in (oc / 'scripts').rglob('*') if p.is_file()) if (oc / 'scripts').is_dir() else "none")
         print("  task commands:", [p.stem for p in sorted((oc / 'commands').glob('*.md'))] if (oc / 'commands').is_dir() else "none")
         print("  opencode commands:", "/install, /developercore")
         if not args.no_tokeneconomizer:

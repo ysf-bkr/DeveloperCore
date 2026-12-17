@@ -8,13 +8,17 @@
  *
  * Scans source files for common dangerous patterns. Exit code:
  *   0 = no findings, 1 = findings present (so it can gate a tracker task).
- * This is a coarse filter, not a full SAST suite (see README limitations).
+ * Prose/docs (.md, .txt) are skipped: they describe dangerous patterns as
+ * examples and would only produce false positives. Scanned files can opt a
+ * single line out by containing `security-check:ignore` (for deliberate test
+ * fixtures). This is a coarse filter, not a full SAST suite (README).
  */
 import { readFileSync, statSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", "coverage"]);
-const SKIP_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".pdf", ".zip", ".lock", ".db"]);
+const SKIP_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".pdf", ".zip", ".lock", ".db", ".md", ".txt"]);
+const LINE_IGNORE = /security-check:ignore/;
 const MAX_FILE = 512 * 1024;
 
 const RULES = [
@@ -47,6 +51,7 @@ function scanFile(file) {
   try { src = readFileSync(file, "utf8"); } catch { return []; }
   const findings = [];
   src.split("\n").forEach((line, i) => {
+    if (LINE_IGNORE.test(line)) return;
     for (const r of RULES) {
       if (r.re.test(line)) findings.push(`${file}:${i + 1}: [${r.id}] ${r.desc}`);
     }
@@ -66,6 +71,7 @@ function main() {
     let src = "";
     try { src = readFileSync(0, "utf8"); } catch { /* empty stdin */ }
     src.split("\n").forEach((line, i) => {
+      if (LINE_IGNORE.test(line)) return;
       for (const r of RULES) if (r.re.test(line)) findings.push(`stdin:${i + 1}: [${r.id}] ${r.desc}`);
     });
   } else {

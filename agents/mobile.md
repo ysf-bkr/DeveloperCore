@@ -2,7 +2,7 @@
 name: Mobile
 description: Implements DeveloperCore's mobile tasks — React Native/Expo performance, FlashList, Hermes, memory and animation discipline
 mode: subagent
-model: nvidia/poolside/laguna-xs-2.1
+model: opencode/deepseek-v4.1-flash-free
 permissions:
   - action: read
     resource: "*"

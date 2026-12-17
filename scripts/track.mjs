@@ -8,9 +8,11 @@
  *     verification command recorded at assign time, stores the output and the
  *     exit code, and records PASS only when the exit code is 0.
  *   * Specialist assignments end in `implemented`; when a Tester record passes,
- *     every linked specialist record for the same task_ref is marked PASS.
- *   * FAIL requires a concrete reason. Retries open a new attempt for the same
- *     (task_ref, agent) pair, at most MAX_ATTEMPTS; then escalate to the user.
+ *     every linked specialist record for the same task_ref that reached
+ *     `implemented` is marked PASS (unfinished records are never passed).
+ *   * FAIL requires a concrete reason and cannot be re-recorded without a
+ *     retry. Retries open a new attempt for the same (task_ref, agent) pair,
+ *     at most MAX_ATTEMPTS; then escalate to the user.
  *   * Every transition is appended to an event log; nothing is overwritten.
  *
  * DB: <project>/.opencode/tasks.db (override with DEVELOPERCORE_TRACK_DB).
@@ -32,7 +34,8 @@ const VALID_AGENTS = new Set([
 ]);
 const STATES = new Set(["assigned", "running", "implemented", "PASS", "FAIL"]);
 
-const now = () => new Date().toISOString().slice(0, 19);
+// Full ISO-8601 UTC timestamp (with milliseconds and Z) — unambiguous and sortable.
+const now = () => new Date().toISOString();
 
 function db() {
   mkdirSync(path.dirname(DB), { recursive: true });
@@ -91,12 +94,16 @@ function runCommand(cmd) {
   let rc, out;
   try {
     const res = spawnSync(cmd, { shell: true, timeout: CMD_TIMEOUT * 1000, encoding: "utf8" });
-    rc = res.status ?? 1;
+    rc = res.status; // null on timeout or spawn error — normalized below
     out = (res.stdout || "") + (res.stderr || "") || (res.error ? String(res.error) : "");
   } catch (e) {
-    rc = 1; out = String(e);
+    rc = null; out = String(e);
   }
-  if (rc === null) { rc = 124; out = `(timeout after ${CMD_TIMEOUT}s)`; }
+  if (rc === null || rc === undefined) {
+    // 124 is the conventional timeout exit code; keep the evidence explicit.
+    rc = 124;
+    out = out && !/timed? ?out/i.test(out) ? out : `(timeout after ${CMD_TIMEOUT}s)`;
+  }
   let evidence = `$ ${cmd}\nexit=${rc}\n${(out || "").trim()}`;
   if (evidence.length > EVIDENCE_MAX) evidence = evidence.slice(0, EVIDENCE_MAX) + "\n(truncated)";
   return { rc, evidence };
@@ -144,17 +151,32 @@ function cmdStart([id]) {
 }
 
 function propagatePass(con, testerRow, evidence) {
+  // Only records that actually reached 'implemented' may be propagated to PASS.
+  // A specialist still 'assigned'/'running' (never finished) must NOT be marked
+  // PASS just because a Tester record for the same task_ref passed — that would
+  // let zero-work tasks claim a verified PASS. Records already 'FAIL' stay FAIL.
   const linked = con.prepare(
     "SELECT * FROM assignments WHERE task_ref = ? AND agent != 'Tester' " +
-    "AND status IN ('assigned','running','implemented')"
+    "AND status = 'implemented'"
   ).all(testerRow.task_ref);
   for (const r of linked) {
+    // Preserve the specialist's own implementation note; append the Tester link.
+    const keptNote = r.note ? `${r.note} | via Tester #${testerRow.id}` : `via Tester #${testerRow.id}`;
     con.prepare(
       "UPDATE assignments SET status='PASS', evidence=?, note=?, updated_at=? WHERE id=?"
-    ).run(evidence, `via Tester #${testerRow.id}`, now(), r.id);
+    ).run(evidence, keptNote, now(), r.id);
     con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)")
       .run(r.id, r.status, "PASS", `via Tester #${testerRow.id}`, now());
     console.log(`  linked: #${r.id} (${r.agent}) -> PASS`);
+  }
+  // Surface (without mutating) any linked specialist that was left unfinished,
+  // so the orchestrator notices an out-of-order flow instead of silently losing it.
+  const pending = con.prepare(
+    "SELECT * FROM assignments WHERE task_ref = ? AND agent != 'Tester' " +
+    "AND status IN ('assigned','running')"
+  ).all(testerRow.task_ref);
+  for (const r of pending) {
+    console.log(`  note: #${r.id} (${r.agent}) is '${r.status}' — not propagated; finish it with 'implemented' first`);
   }
 }
 
@@ -219,8 +241,14 @@ function cmdFinish([id, result, ...rest]) {
   }
 
   if (result === "FAIL") {
-    if (!["assigned", "running", "implemented", "FAIL"].includes(row.status)) {
-      fail(`ERROR: cannot finish #${row.id} from '${row.status}'`);
+    // A FAIL may only come from a live record. Re-FAILing an already-FAIL record
+    // is refused: each failure must be a distinct attempt opened with `retry`,
+    // otherwise the previous failure reason would be silently overwritten.
+    if (!["assigned", "running", "implemented"].includes(row.status)) {
+      fail(row.status === "FAIL"
+        ? `ERROR: #${row.id} is already FAIL. Open a new attempt with 'retry ${row.id}' — ` +
+          "each failure must be a separate record, never overwrite the previous reason."
+        : `ERROR: cannot finish #${row.id} from '${row.status}'`);
     }
     if (!note.trim()) {
       fail('ERROR: FAIL requires a concrete reason: finish <id> FAIL --note "<what failed and why>"');
@@ -279,7 +307,7 @@ function cmdShow([id], asJson) {
   console.log(`Task #${row.id}  [${row.status}]  attempt ${row.attempt}`);
   console.log(`  agent:      ${row.agent}`);
   console.log(`  task_ref:   ${row.task_ref}`);
-  console.log(`  description:${row.description}`);
+  console.log(`  description: ${row.description}`);
   console.log(`  criteria:   ${row.criteria || "-"}`);
   console.log(`  command:    ${row.command || "-"}`);
   console.log(`  evidence:   ${row.evidence || "(none)"}`);

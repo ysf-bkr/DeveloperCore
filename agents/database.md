@@ -2,7 +2,7 @@
 name: Database
 description: Implements DeveloperCore's database tasks — schema design, migration discipline, index and query optimization, transactions and data integrity
 mode: subagent
-model: nvidia/poolside/laguna-xs-2.1
+model: opencode/deepseek-v4.1-flash-free
 permissions:
   - action: read
     resource: "*"

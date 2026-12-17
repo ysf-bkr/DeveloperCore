@@ -2,7 +2,7 @@
 name: Frontend
 description: Implements DeveloperCore's UI tasks — design system, typography, layout, accessibility, theming and i18n discipline; the entire visual layer in React/HTML/CSS
 mode: subagent
-model: nvidia/poolside/laguna-xs-2.1
+model: opencode/deepseek-v4.1-flash-free
 permissions:
   - action: read
     resource: "*"
