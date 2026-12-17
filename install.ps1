@@ -1,0 +1,168 @@
+#Requires -Version 5.0
+# DeveloperCore installer — Windows (PowerShell)
+# Python varsa install.py, yoksa native PowerShell fallback (ConvertFrom-Json).
+
+$ErrorActionPreference = "Stop"
+$BundleDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ProjectDir = (Get-Location).Path
+
+Write-Host "DeveloperCore installation starting - target: $ProjectDir"
+Write-Host "Source package: $BundleDir"
+
+$Python = $env:DEVELOPERCORE_PYTHON
+if (-not $Python) {
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd) { $Python = $cmd.Source }
+    else {
+        $cmd = Get-Command py -ErrorAction SilentlyContinue
+        if ($cmd) { $Python = $cmd.Source }
+    }
+}
+
+if ($Python -and (Test-Path "$BundleDir\install.py")) {
+    Write-Host "Using Python installer ($Python)"
+    & $Python "$BundleDir\install.py" @args
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    exit 0
+}
+
+# ---- Python'suz native PowerShell fallback --------------------------------
+Write-Host "Python not found - using native PowerShell fallback"
+
+$RepoUrl = ""
+$SourceDir = ""
+$ListModels = $false
+$SkipTE = $false
+$ModelArgs = @()
+for ($i = 0; $i -lt $args.Count; $i++) {
+    switch ($args[$i]) {
+        "--repo-url" { $RepoUrl = $args[++$i] }
+        "--source" { $SourceDir = $args[++$i] }
+        "--list-models" { $ListModels = $true }
+        "--no-tokeneconomizer" { $SkipTE = $true }
+        "--model" { $ModelArgs += $args[++$i] }
+        default { throw "ERROR: unknown argument: $($args[$i])" }
+    }
+}
+
+$GlobalCfg = "$env:USERPROFILE\.config\opencode\opencode.json"
+if (-not (Test-Path $GlobalCfg)) { $GlobalCfg = "$env:USERPROFILE\.opencode\opencode.json" }
+
+if ($ListModels) {
+    if ($GlobalCfg -and (Test-Path $GlobalCfg)) {
+        $g = Get-Content $GlobalCfg -Raw | ConvertFrom-Json
+        foreach ($p in $g.providers.PSObject.Properties) {
+            foreach ($m in $p.Value.models.PSObject.Properties) { Write-Output "$($p.Name)/$($m.Name)" }
+        }
+    }
+    exit 0
+}
+
+$TmpClone = ""
+$Bundle = $BundleDir
+if ($RepoUrl) {
+    $TmpClone = Join-Path $env:TEMP ("developercore-src-" + [guid]::NewGuid().ToString("N").Substring(0,8))
+    Write-Host "  cloning: $RepoUrl"
+    git clone --depth 1 $RepoUrl $TmpClone
+    $Bundle = $TmpClone
+} elseif ($SourceDir) {
+    $Bundle = (Resolve-Path $SourceDir).Path
+}
+
+try {
+    foreach ($d in @("agents","skills","instructions","templates")) {
+        if (-not (Test-Path "$Bundle\$d")) { throw "ERROR: not a DeveloperCore bundle: $Bundle (missing $d)" }
+    }
+    if (-not (Test-Path "$Bundle\agents\developercore.md")) { throw "ERROR: no agents/developercore.md" }
+
+    $OC = "$ProjectDir\.opencode"
+    New-Item -ItemType Directory -Force -Path "$OC\agents","$OC\skills","$OC\instructions","$OC\templates","$OC\commands","$OC\scripts" | Out-Null
+
+    Copy-Item "$Bundle\agents\*.md" "$OC\agents\" -Force
+    foreach ($s in (Get-ChildItem "$Bundle\skills" -Directory)) {
+        $dst = "$OC\skills\$($s.Name)"
+        if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+        Copy-Item $s.FullName $dst -Recurse -Force
+    }
+    Copy-Item "$Bundle\instructions\skill-auto.md" "$OC\instructions\skill-auto.md" -Force
+    foreach ($d in @("templates","commands","scripts")) {
+        if (Test-Path "$Bundle\$d") {
+            $dst = "$OC\$d"
+            if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+            Copy-Item "$Bundle\$d" $dst -Recurse -Force
+        }
+    }
+    foreach ($legacy in @("dedecore.md","dededeveloper.md","dedetester.md")) {
+        if (Test-Path "$OC\agents\$legacy") { Remove-Item "$OC\agents\$legacy" -Force; Write-Host "  removed legacy: $legacy" }
+    }
+
+    foreach ($item in $ModelArgs) {
+        $parts = $item -split "=", 2
+        $agent = $parts[0]; $spec = $parts[1]
+        $map = @{ DeveloperCore="developercore.md"; Backend="backend.md"; Frontend="frontend.md"; Database="database.md"; Mobile="mobile.md"; Security="security.md"; Tester="tester.md" }
+        if (-not $map.ContainsKey($agent)) { Write-Warning "unknown agent $agent"; continue }
+        $f = "$OC\agents\$($map[$agent])"
+        if (Test-Path $f) {
+            $text = Get-Content $f -Raw
+            $text = $text -replace "(?m)^model:\s*\S+", "model: $spec"
+            Set-Content $f $text -NoNewline
+            Write-Host "  model set: $agent -> $spec"
+        }
+    }
+
+    # JSON merge (native PowerShell)
+    $cfgPath = "$ProjectDir\opencode.json"
+    $target = @{}
+    if (Test-Path $cfgPath) { $target = Get-Content $cfgPath -Raw | ConvertFrom-Json }
+    if (-not $target.'$schema') { $target | Add-Member -NotePropertyName '$schema' -NotePropertyValue 'https://opencode.ai/config.json' -Force }
+    $source = @{}
+    if (Test-Path $GlobalCfg) { $source = Get-Content $GlobalCfg -Raw | ConvertFrom-Json }
+    if ($source.providers) { $target | Add-Member -NotePropertyName providers -NotePropertyValue $source.providers -Force }
+    $instr = ".opencode/instructions/skill-auto.md"
+    $existing = @()
+    if ($target.instructions) { $existing = @($target.instructions) }
+    # drop stale skill-auto entries (old absolute paths), keep others
+    $existing = @($existing | Where-Object { $_ -notmatch 'instructions[\\/]skill-auto\.md$' })
+    if ($existing -notcontains $instr) { $existing += $instr }
+    $target | Add-Member -NotePropertyName instructions -NotePropertyValue $existing -Force
+    $cmd = [ordered]@{
+        description = "Install/refresh DeveloperCore in this project"
+        template = "Install or refresh DeveloperCore in the current project. If no local bundle is available, fetch the installer: curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.ps1 -o $env:TEMP\\dc-install.ps1; powershell -ExecutionPolicy Bypass -File $env:TEMP\\dc-install.ps1. Verify agents, skills, instructions, templates, commands and track.mjs, then run ``opencode service restart`` and summarize."
+        agent = "DeveloperCore"
+    }
+    $commands = @{}
+    if ($target.commands) { $commands = $target.commands }
+    $commands | Add-Member -NotePropertyName install -NotePropertyValue $cmd -Force
+    $commands | Add-Member -NotePropertyName developercore -NotePropertyValue $cmd -Force
+    $target | Add-Member -NotePropertyName commands -NotePropertyValue $commands -Force
+    $target | ConvertTo-Json -Depth 20 | Set-Content $cfgPath -Encoding UTF8
+
+    Write-Host "DeveloperCore installation complete (PowerShell fallback): $ProjectDir"
+    Write-Host "  agents: $((Get-ChildItem "$OC\agents").Name -join ' ')"
+    Write-Host "  commands: /install, /developercore"
+
+    # TokenEconomizer plugin (machine-wide, unless --no-tokeneconomizer)
+    if (-not $SkipTE) {
+        $TEClone = "$env:USERPROFILE\TokenEconomizer"
+        if (-not (Test-Path $TEClone)) {
+            Write-Host "  cloning TokenEconomizer: https://github.com/microsoft/TokenEconomizer.git"
+            git clone https://github.com/microsoft/TokenEconomizer.git $TEClone 2>$null
+        } else {
+            git -C $TEClone pull --ff-only 2>$null
+        }
+        $TESrc = "$TEClone\plugin\opencode\tokeneconomizer.ts"
+        if (Test-Path $TESrc) {
+            $TEPlugins = "$env:USERPROFILE\.config\opencode\plugins"
+            New-Item -ItemType Directory -Force -Path $TEPlugins | Out-Null
+            $TEDst = "$TEPlugins\tokeneconomizer.ts"
+            if (Test-Path $TEDst) { Remove-Item $TEDst -Force }
+            # Windows symlinks need privileges; copy is the safe default
+            Copy-Item $TESrc $TEDst -Force
+            Write-Host "  tokeneconomizer: copied"
+        } else {
+            Write-Host "  WARNING: TokenEconomizer plugin file missing; skipped"
+        }
+    }
+} finally {
+    if ($TmpClone -and (Test-Path $TmpClone)) { Remove-Item $TmpClone -Recurse -Force }
+}
