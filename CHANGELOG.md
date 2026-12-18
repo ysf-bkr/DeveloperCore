@@ -19,6 +19,8 @@
 - `install.py` model fallback now filters obvious non-chat models (embedding/rerank/ASR/OCR/guard/...) before choosing a fallback, so an agent can no longer silently end up on a transcription or embedding model when its bundled default is unavailable.
 - **Scripts converted to TypeScript**: `track.mjs`, `security-check.mjs` and `check-consistency.mjs` are now `track.mts`, `security-check.mts`, `check-consistency.mts` — typed (row/statement interfaces, typed signatures), ESM-explicit via the `.mts` extension (no MODULE_TYPELESS warning), executed directly through Node type-stripping (Node >= 22.6, no build step, no tsc, still zero-dependency). All references updated across agents (permission patterns now `node .opencode/scripts/track.mts*`), slash commands, README, skill docs, installers and `verify.sh`; `verify.sh` smoke-runs the `.mts` sources (`node --check` does not strip types). Old `.mjs` files are removed from installs by the scripts-dir backup/replace.
 
+- **v0.2 prep — Phase 1 (protect the current system)**: `ROADMAP.md` added (phased plan; version stays 0.1.0 until v0.2 is deliberately released). Regression gate locked in `check-consistency.mts`: DeveloperCore is the only `primary` agent, the 6 specialists + Tester are `mode: subagent`, and the orchestrator holds a `subagent` allow rule for each — subagents can never become user-selectable again.
+
 ## 0.1.0 — 2026-12-18
 
 First public release: multi-agent, evidence-driven orchestration for OpenCode.

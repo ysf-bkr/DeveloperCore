@@ -100,6 +100,22 @@ chain !== [...specModels][0]
   ? ok("verification-chain model differs from specialist model (two-tier setup)")
   : bad("verification chain and specialists use the same model — two-tier setup lost");
 
+/* ---- 2b. Agent modes (regression: subagents must not be user-selectable) ---- */
+console.log("== consistency: agent modes ==");
+const modeOf = (file: string): string | undefined =>
+  (read(`agents/${file}`).match(/^mode:\s*(\S+)/m) || [])[1];
+const NON_ORCH = [...SPECIALISTS, "Tester"];
+modeOf("developercore.md") === "primary"
+  ? ok("DeveloperCore is the only primary agent")
+  : bad("DeveloperCore is not primary");
+NON_ORCH.every((a) => modeOf(`${a.toLowerCase()}.md`) === "subagent")
+  ? ok(`all ${NON_ORCH.length} specialists + Tester are mode: subagent`)
+  : bad(`non-orchestrator agent(s) not subagent: ${NON_ORCH.filter((a) => modeOf(`${a.toLowerCase()}.md`) !== "subagent").join(", ")}`);
+const dcSrcModes = read("agents/developercore.md");
+NON_ORCH.every((a) => dcSrcModes.includes(`resource: ${a}`))
+  ? ok("orchestrator has a subagent allow rule for every specialist + Tester")
+  : bad("orchestrator missing a subagent allow rule");
+
 /* ---- 3. Skills ------------------------------------------------------- */
 console.log("== consistency: skills ==");
 const skillDirs = readdirSync(path.join(ROOT, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
