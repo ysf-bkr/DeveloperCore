@@ -44,18 +44,42 @@ separate AI planner agent; the validator is testable and cannot be talked out of
 **Next:** dependency/matrix refinement, optional `plan_ref` linkage in the Tracker, and
 missing-requirement heuristics.
 
-## Phase 3 — Automatic Agent Router  *(P0)*
+## Phase 3 — Automatic Agent Router  *(P0 — partially covered)*
 
 Route each task to the right specialist: task-type selection, tech-stack detection,
 file/folder-based matching, multi-specialist tasks, supported-technology fallback, and
 logged reasoning. First version = deterministic rules that validate an AI-proposed choice,
 not a separate AI agent.
 
-## Phase 4 — Dependency Resolver & Scheduler  *(P0)*
+**Status:** the core of routing — *which* specialist a task needs — is already produced by the
+Phase 2 planner (each plan task carries a `specialist`, and `plan-check.mts` rejects unknown
+ones). What remains for a dedicated router: tech-stack detection, supported-technology
+fallback, and a logged rationale. Deferred until the execution layer (Phase 4) is stable,
+since routing only matters once tasks are scheduled.
+
+## Phase 4 — Dependency Resolver & Scheduler  *(P0 — in progress)*
 
 Build the task dependency graph; run independent tasks in parallel; order dependent tasks;
 detect agents writing to the same file and prevent clashes; block downstream tasks when a
 dependency fails; configurable max-parallelism; recovery for half-finished tasks.
+
+Principle: **a rule engine, not an AI agent** — deterministic, testable, zero dependencies.
+
+**Built (v1):**
+- `scripts/scheduler.mts` — reads `tasks/PLAN.md` and computes execution batches: topological
+  order (a task runs only after its `dependsOn`), at most `--max-parallel N` per batch
+  (default 3 / `DEVELOPERCORE_MAX_PARALLEL`), and no two same-`file` tasks in one batch.
+  Cycles / unmet dependencies are reported, never scheduled. Exit 0 = schedulable.
+- Orchestrator: a "schedule" step (validate → schedule → run each batch as a Parallel round)
+  + `scheduler.mts` shell permission.
+- `verify.sh` §4d gates: parallel batching, topological order, cycle rejection, file-clash split.
+
+**Complements (not replaces) the Tracker:** `track.mts --depends-on` + `next` give runtime
+readiness; the scheduler gives the upfront batch order. Recovery of half-finished tasks
+reuses the existing retry/lease machinery.
+
+**Next:** downstream blocking on a *failed* dependency (not just pending), and wiring the
+scheduler output straight into Parallel-round dispatch.
 
 ## Phase 5 — Verification Engine & Tracker integrity  *(P0)*
 

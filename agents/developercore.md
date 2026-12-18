@@ -57,6 +57,9 @@ permissions:
     resource: "node .opencode/scripts/plan-check.mts*"
     effect: allow
   - action: shell
+    resource: "node .opencode/scripts/scheduler.mts*"
+    effect: allow
+  - action: shell
     resource: "git log*"
     effect: allow
   - action: shell
@@ -239,7 +242,8 @@ You are the planner; `plan-check.mts` is the deterministic gate. When a request 
 
 1. **Draft `tasks/PLAN.md`** — split the request into small tasks, each with a stable `TASK-N` id, explicit acceptance `criteria`, one `specialist`, `files`, a verification `command`, `dependsOn`, and a `test` scenario. Put the machine-readable plan in a fenced ```` ```plan ```` JSON block (see the schema in `scripts/plan-check.mts`).
 2. **Validate — hard gate:** `node .opencode/scripts/plan-check.mts tasks/PLAN.md`. It must exit 0. If it fails, fix the plan and re-run; **never assign a task from an unvalidated plan.** The validator rejects: bad/duplicate ids, missing criteria or command, unknown specialist, unknown dependency, dependency cycles, and two independent tasks targeting the same file.
-3. **Assign from the validated plan** — the plan's tasks then enter the normal Main loop / Parallel rounds flow below (each still gets its `track.mts` records).
+3. **Schedule:** `node .opencode/scripts/scheduler.mts tasks/PLAN.md --max-parallel <N>` prints the execution batches (topological order, no two same-file tasks in one batch, capped at N). Run each batch as a **Parallel round**; batches run in order. You may skip the scheduler for a single task or an obviously sequential plan.
+4. **Assign from the validated plan** — the plan's tasks then enter the normal Main loop / Parallel rounds flow below (each still gets its `track.mts` records).
 
 Keep the plan honest: it must reflect real acceptance criteria and real dependencies, and it must not invent specialists or work that the request does not ask for.
 

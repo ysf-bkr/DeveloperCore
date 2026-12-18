@@ -175,6 +175,19 @@ node "$PLAN" "$TMP/plans/clash.md" >/dev/null 2>&1 && bad "plan file clash accep
 printf '# no plan block\n' > "$TMP/plans/noblock.md"
 node "$PLAN" "$TMP/plans/noblock.md" >/dev/null 2>&1 && bad "missing plan block accepted" || ok "missing plan block rejected"
 
+echo "== 4d. Scheduler gates =="
+SCHED="$ROOT/scripts/scheduler.mts"
+cat > "$TMP/plans/indep.md" <<'PLANEOF'
+```plan
+{"request":"demo","tasks":[{"id":"TASK-1","criteria":["a"],"specialist":"Backend","files":["src/a.ts"],"command":"t","dependsOn":[]},{"id":"TASK-2","criteria":["b"],"specialist":"Frontend","files":["src/b.ts"],"command":"t","dependsOn":[]},{"id":"TASK-3","criteria":["c"],"specialist":"Database","files":["src/c.ts"],"command":"t","dependsOn":[]}]}
+```
+PLANEOF
+node "$SCHED" "$TMP/plans/indep.md" --max-parallel 3 2>/dev/null | grep -q "Batch 1 (parallel): TASK-1, TASK-2, TASK-3" && ok "independent tasks batch in parallel" || bad "parallel batching failed"
+node "$SCHED" "$TMP/plans/indep.md" --max-parallel 1 >/dev/null 2>&1 && ok "scheduler exit 0" || bad "scheduler exit nonzero"
+node "$SCHED" "$TMP/plans/valid.md" --max-parallel 2 2>/dev/null | grep -q "Batch 1: TASK-1" && ok "dependent tasks topologically ordered" || bad "topological order wrong"
+node "$SCHED" "$TMP/plans/cycle.md" >/dev/null 2>&1 && bad "scheduler scheduled a cycle" || ok "scheduler rejects cycle"
+node "$SCHED" "$TMP/plans/clash.md" --max-parallel 3 2>/dev/null | grep -qE "Batch 1: TASK-1" && ok "file-clash tasks split across batches" || bad "file clash not separated"
+
 echo "== 6. Cross-file consistency =="
 if node scripts/check-consistency.mts; then ok "cross-file consistency gate"; else bad "cross-file consistency gate"; fi
 
