@@ -111,6 +111,8 @@ TRACK retry 9 >/dev/null
 TRACK finish 10 FAIL --note "attempt 3 failed" >/dev/null
 TRACK retry 10 2>/dev/null; [ $? -ne 0 ] && ok "4th attempt refused (attempt limit)" || bad "attempt limit bypassed"
 TRACK retry 6 2>/dev/null; [ $? -ne 0 ] && ok "retry of non-FAIL refused" || bad "retry of non-FAIL accepted"
+# Phase 5 verification-coverage report (read-only) must run and emit verdicts.
+TRACK report 2>/dev/null | grep -qE "VERIFIED|PENDING|verified ·" && ok "report command emits coverage verdicts" || bad "report command produced no verdicts"
 
 echo "== 5. Security scan gates =="
 mkdir -p src

@@ -88,13 +88,26 @@ reuses the existing retry/lease machinery.
 **Next:** downstream blocking on a *failed* dependency (not just pending), and wiring the
 scheduler output straight into Parallel-round dispatch.
 
-## Phase 5 — Verification Engine & Tracker integrity  *(P0)*
+## Phase 5 — Verification Engine & Tracker integrity  *(P0 — in progress)*
 
 Per-task acceptance criteria; record which criteria the Tester verified; specialist-level
 PASS/FAIL; **prevent a PASS from silently spreading to other specialists**; store real test
 output; report coverage; record failure reasons; block "unverified = done". Tracker:
 transactional state changes, atomic events, owner-checked heartbeat, safe lease expiry,
 crash recovery, preserved retry history, per-task evidence links, SQLite migration tests.
+
+**Already enforced by the Tracker (0.1.0):** per-task `criteria`, real command output stored
+as `evidence`, FAIL requires a concrete reason, PASS only on exit 0 (blocks "unverified =
+done"), guarded Tester→specialist propagation.
+
+**Built (v1, additive — does not touch the proven propagation):**
+- `track.mts report` — read-only verification-coverage report grouped by `task_ref`: per-task
+  specialist/Tester status, evidence presence, and a verdict (`VERIFIED` / `PENDING` /
+  `FAILED` / `! PASS-NO-EVIDENCE`). Surfaces coverage and flags any PASS without evidence.
+- `verify.sh` gate: the report command emits coverage verdicts.
+
+**Next:** criteria-level verification recording, and a careful design for tightening PASS
+propagation (high-risk — touches the evidence chain, so it is designed deliberately, not rushed).
 
 ## Phase 6 — Security & OpenCode compatibility
 

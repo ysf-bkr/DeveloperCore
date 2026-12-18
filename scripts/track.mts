@@ -524,6 +524,39 @@ function cmdSummary() {
   }
 }
 
+// Phase 5 (Verification Engine): read-only verification-coverage report, grouped
+// by task_ref. Surfaces which tasks are truly verified vs pending/unverified and
+// flags any PASS without evidence. Does NOT alter state or the PASS/propagation
+// logic — it only observes.
+function cmdReport() {
+  const con = db();
+  const rows = con.prepare("SELECT * FROM assignments ORDER BY task_ref, id").all() as AssignmentRow[];
+  if (!rows.length) { console.log("(no assignments)"); return; }
+  const byRef = new Map<string, AssignmentRow[]>();
+  for (const r of rows) {
+    if (!byRef.has(r.task_ref)) byRef.set(r.task_ref, []);
+    byRef.get(r.task_ref)!.push(r);
+  }
+  console.log("TASK REF               SPECIALIST   TESTER      EVID  VERDICT");
+  let verified = 0, pending = 0, failed = 0, flagged = 0;
+  for (const [ref, recs] of byRef) {
+    const specialist = recs.find((r) => r.agent !== "Tester");
+    const tester = recs.find((r) => r.agent === "Tester");
+    const spec = specialist ? specialist.status : "-";
+    const test = tester ? tester.status : "-";
+    const hasEvidence = recs.some((r) => r.evidence.trim() !== "");
+    const anyPassNoEvidence = recs.some((r) => r.status === "PASS" && r.evidence.trim() === "");
+    let verdict: string;
+    if (anyPassNoEvidence) { verdict = "! PASS-NO-EVIDENCE"; flagged++; }
+    else if (tester && tester.status === "PASS" && hasEvidence) { verdict = "VERIFIED"; verified++; }
+    else if (spec === "FAIL" || test === "FAIL") { verdict = "FAILED"; failed++; }
+    else if (spec === "implemented" || test === "assigned" || test === "running" || spec === "assigned" || spec === "running") { verdict = "PENDING"; pending++; }
+    else { verdict = "INCOMPLETE"; }
+    console.log(`${ref.slice(0, 22).padEnd(22)} ${spec.padEnd(11)} ${test.padEnd(11)} ${(hasEvidence ? "yes" : "no").padEnd(5)} ${verdict}`);
+  }
+  console.log(`\n${verified} verified · ${pending} pending · ${failed} failed · ${flagged} flagged (PASS without evidence)`);
+}
+
 function main() {
   const [cmd, ...args] = process.argv.slice(2) as string[];
   switch (cmd) {
@@ -542,11 +575,12 @@ function main() {
       break;
     }
     case "summary": cmdSummary(); break;
+    case "report": cmdReport(); break;
     default:
-      fail(`Usage: track.mts {init|assign|start|finish|retry|show|list|summary} ...\n` +
+      fail(`Usage: track.mts {init|assign|start|finish|retry|show|list|summary|report} ...\n` +
         "  assign <task_ref> <Agent> <description...> [--criteria c] [--command cmd]\n" +
         "  finish <id> PASS [command] | finish <id> FAIL --note reason | finish <id> implemented [note]\n" +
-        "  retry <id> | show <id> [--json] | list [--agent A] [--status S] [--json] | summary");
+        "  retry <id> | show <id> [--json] | list [--agent A] [--status S] [--json] | summary | report");
   }
 }
 main();
