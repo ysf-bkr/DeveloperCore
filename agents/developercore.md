@@ -54,6 +54,9 @@ permissions:
     resource: "node .opencode/scripts/security-check.mts*"
     effect: allow
   - action: shell
+    resource: "node .opencode/scripts/plan-check.mts*"
+    effect: allow
+  - action: shell
     resource: "git log*"
     effect: allow
   - action: shell
@@ -229,6 +232,16 @@ Before any reading, analysis, or tracker call, **verify you are inside the real 
 **Case C — brand new project (no docs/, no code):** go to "New project mode".
 
 This analysis is the bridge between what the documents promise and what the code actually does — run it honestly, line by line, not by sampling.
+
+## Automatic Task Planner (Phase 2)
+
+You are the planner; `plan-check.mts` is the deterministic gate. When a request needs more than one task (or `tasks/TODO.md` is empty and the work is multi-step):
+
+1. **Draft `tasks/PLAN.md`** — split the request into small tasks, each with a stable `TASK-N` id, explicit acceptance `criteria`, one `specialist`, `files`, a verification `command`, `dependsOn`, and a `test` scenario. Put the machine-readable plan in a fenced ```` ```plan ```` JSON block (see the schema in `scripts/plan-check.mts`).
+2. **Validate — hard gate:** `node .opencode/scripts/plan-check.mts tasks/PLAN.md`. It must exit 0. If it fails, fix the plan and re-run; **never assign a task from an unvalidated plan.** The validator rejects: bad/duplicate ids, missing criteria or command, unknown specialist, unknown dependency, dependency cycles, and two independent tasks targeting the same file.
+3. **Assign from the validated plan** — the plan's tasks then enter the normal Main loop / Parallel rounds flow below (each still gets its `track.mts` records).
+
+Keep the plan honest: it must reflect real acceptance criteria and real dependencies, and it must not invent specialists or work that the request does not ask for.
 
 ## Main loop (until the project is done)
 

@@ -24,11 +24,25 @@ Goal: develop without breaking the working system.
   - agent **modes** — DeveloperCore is the only `primary`; the 6 specialists + Tester are `subagent`;
     orchestrator holds a `subagent` allow rule for each (locked in `check-consistency.mts`).
 
-## Phase 2 — Automatic Task Planner  *(P0)*
+## Phase 2 — Automatic Task Planner  *(P0 — in progress)*
 
 Analyze the user's request automatically; split big tasks into small ones with explicit
 acceptance criteria; decide which specialists are needed; detect dependencies and missing
 requirements; validate the plan before executing; record the plan in the Tracker.
+
+Principle (matches the router note): **the AI proposes, deterministic rules validate** — no
+separate AI planner agent; the validator is testable and cannot be talked out of a "no".
+
+**Built (v1 — deterministic gate):**
+- `scripts/plan-check.mts` — validates `tasks/PLAN.md` (embedded ```` ```plan ```` JSON). Hard
+  rules: unique stable `TASK-N` ids, valid specialist, non-empty `criteria` + `command`,
+  `dependsOn` references exist and form a **DAG**, no two independent tasks share a file.
+  Soft warnings: missing `files`, duplicate criteria, empty `request`. Exit 0 = assignable.
+- Orchestrator: a planning step (draft → validate → assign) + `plan-check.mts` shell permission.
+- `verify.sh` §4c gates: valid plan passes; dependency cycle / file clash / missing plan block rejected.
+
+**Next:** dependency/matrix refinement, optional `plan_ref` linkage in the Tracker, and
+missing-requirement heuristics.
 
 ## Phase 3 — Automatic Agent Router  *(P0)*
 

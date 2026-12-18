@@ -151,6 +151,30 @@ TRACK assign "V-FILE-C" Backend "c" --owner c --files "src/c.js" >/dev/null \
   && ok "disjoint files allowed" || bad "disjoint files refused"
 cd "$ROOT"
 
+echo "== 4c. Plan validator gates =="
+PLAN="$ROOT/scripts/plan-check.mts"
+mkdir -p "$TMP/plans"
+cat > "$TMP/plans/valid.md" <<'PLANEOF'
+```plan
+{"request":"demo","tasks":[{"id":"TASK-1","criteria":["a"],"specialist":"Backend","files":["src/a.ts"],"command":"t","dependsOn":[]},{"id":"TASK-2","criteria":["b"],"specialist":"Frontend","files":["src/b.ts"],"command":"t","dependsOn":["TASK-1"]}]}
+```
+PLANEOF
+node "$PLAN" "$TMP/plans/valid.md" >/dev/null 2>&1 && ok "valid plan -> exit 0" || bad "valid plan rejected"
+cat > "$TMP/plans/cycle.md" <<'PLANEOF'
+```plan
+{"request":"c","tasks":[{"id":"TASK-1","criteria":["a"],"specialist":"Backend","command":"t","dependsOn":["TASK-2"]},{"id":"TASK-2","criteria":["b"],"specialist":"Frontend","command":"t","dependsOn":["TASK-1"]}]}
+```
+PLANEOF
+node "$PLAN" "$TMP/plans/cycle.md" >/dev/null 2>&1 && bad "plan cycle accepted" || ok "plan cycle rejected"
+cat > "$TMP/plans/clash.md" <<'PLANEOF'
+```plan
+{"request":"c","tasks":[{"id":"TASK-1","criteria":["a"],"specialist":"Backend","files":["same.ts"],"command":"t","dependsOn":[]},{"id":"TASK-2","criteria":["b"],"specialist":"Frontend","files":["same.ts"],"command":"t","dependsOn":[]}]}
+```
+PLANEOF
+node "$PLAN" "$TMP/plans/clash.md" >/dev/null 2>&1 && bad "plan file clash accepted" || ok "plan file clash rejected"
+printf '# no plan block\n' > "$TMP/plans/noblock.md"
+node "$PLAN" "$TMP/plans/noblock.md" >/dev/null 2>&1 && bad "missing plan block accepted" || ok "missing plan block rejected"
+
 echo "== 6. Cross-file consistency =="
 if node scripts/check-consistency.mts; then ok "cross-file consistency gate"; else bad "cross-file consistency gate"; fi
 
