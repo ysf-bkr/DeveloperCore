@@ -188,6 +188,22 @@ node "$SCHED" "$TMP/plans/valid.md" --max-parallel 2 2>/dev/null | grep -q "Batc
 node "$SCHED" "$TMP/plans/cycle.md" >/dev/null 2>&1 && bad "scheduler scheduled a cycle" || ok "scheduler rejects cycle"
 node "$SCHED" "$TMP/plans/clash.md" --max-parallel 3 2>/dev/null | grep -qE "Batch 1: TASK-1" && ok "file-clash tasks split across batches" || bad "file clash not separated"
 
+echo "== 4e. Router gates =="
+ROUTER="$ROOT/scripts/router.mts"
+cat > "$TMP/plans/route_ok.md" <<'PLANEOF'
+```plan
+{"request":"demo","tasks":[{"id":"TASK-1","criteria":["db"],"specialist":"Database","files":["apps/backend/prisma/schema.prisma"],"command":"t","dependsOn":[]},{"id":"TASK-2","criteria":["ui"],"specialist":"Frontend","files":["apps/frontend/src/App.tsx"],"command":"t","dependsOn":[]}]}
+```
+PLANEOF
+cat > "$TMP/plans/route_bad.md" <<'PLANEOF'
+```plan
+{"request":"demo","tasks":[{"id":"TASK-1","criteria":["ui"],"specialist":"Backend","files":["apps/frontend/src/App.tsx"],"command":"t","dependsOn":[]}]}
+```
+PLANEOF
+node "$ROUTER" "$TMP/plans/route_ok.md" >/dev/null 2>&1 && ok "router: matching specialists pass" || bad "router rejected matching plan"
+node "$ROUTER" "$TMP/plans/route_bad.md" --strict >/dev/null 2>&1 && bad "router --strict accepted a mismatch" || ok "router --strict rejects a mismatch"
+node "$ROUTER" "$TMP/plans/route_bad.md" 2>/dev/null | grep -q "warn" && ok "router advisory warns on mismatch" || bad "router advisory silent on mismatch"
+
 echo "== 6. Cross-file consistency =="
 if node scripts/check-consistency.mts; then ok "cross-file consistency gate"; else bad "cross-file consistency gate"; fi
 

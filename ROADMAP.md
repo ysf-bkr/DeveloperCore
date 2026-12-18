@@ -44,18 +44,25 @@ separate AI planner agent; the validator is testable and cannot be talked out of
 **Next:** dependency/matrix refinement, optional `plan_ref` linkage in the Tracker, and
 missing-requirement heuristics.
 
-## Phase 3 — Automatic Agent Router  *(P0 — partially covered)*
+## Phase 3 — Automatic Agent Router  *(P0 — v1 built)*
 
 Route each task to the right specialist: task-type selection, tech-stack detection,
 file/folder-based matching, multi-specialist tasks, supported-technology fallback, and
 logged reasoning. First version = deterministic rules that validate an AI-proposed choice,
 not a separate AI agent.
 
-**Status:** the core of routing — *which* specialist a task needs — is already produced by the
-Phase 2 planner (each plan task carries a `specialist`, and `plan-check.mts` rejects unknown
-ones). What remains for a dedicated router: tech-stack detection, supported-technology
-fallback, and a logged rationale. Deferred until the execution layer (Phase 4) is stable,
-since routing only matters once tasks are scheduled.
+**Built (v1):**
+- `scripts/router.mts` — deterministic specialist-alignment validator (zero deps, `.mts`, not
+  an AI agent). The planner proposes each task's `specialist`; the router checks it against
+  file/keyword signals (database/mobile/frontend/backend via `files`; security via auth
+  keywords; Tester always fits). Logs per-task reasoning; advisory by default, `--strict`
+  turns a clear mismatch into a failure.
+- Orchestrator: a "route-check" step + `router.mts` shell permission.
+- `verify.sh` §4e gates: matching plan passes; `--strict` rejects a mismatch; advisory warns.
+
+**Complements:** the planner decides *which* specialist; `plan-check.mts` rejects unknown
+specialists; `router.mts` catches *mis*assignments. **Next:** multi-specialist tasks and
+tech-stack-aware fallback.
 
 ## Phase 4 — Dependency Resolver & Scheduler  *(P0 — in progress)*
 
