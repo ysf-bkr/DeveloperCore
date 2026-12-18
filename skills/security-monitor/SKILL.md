@@ -1,6 +1,6 @@
 ---
 name: security-monitor
-description: Basic static security scanning for DeveloperCore projects. Runs pattern-based checks (SQL injection, eval, hardcoded secrets, shell injection, XSS sinks, weak crypto) over source files or stdin via scripts/security-check.mjs. Optional, on-demand — use after code changes or as a verification gate on tasks. Not a full SAST suite.
+description: Basic static security scanning for DeveloperCore projects. Runs pattern-based checks (SQL injection, eval, hardcoded secrets, shell injection, XSS sinks, weak crypto) over source files or stdin via scripts/security-check.mts. Optional, on-demand — use after code changes or as a verification gate on tasks. Not a full SAST suite.
 ---
 
 # Security Monitor (optional, on-demand)
@@ -12,10 +12,10 @@ it catches the common footguns, not sophisticated vulnerabilities.
 
 ```bash
 # Scan a file or directory tree (skips node_modules, .git, dist, lock files)
-node .opencode/scripts/security-check.mjs src apps
+node .opencode/scripts/security-check.mts src apps
 
 # Scan code piped in (e.g. a diff or a single snippet)
-cat some-file.js | node .opencode/scripts/security-check.mjs --stdin
+cat some-file.js | node .opencode/scripts/security-check.mts --stdin
 ```
 
 Exit code: **0 = no findings**, **1 = findings present**. This makes it usable
@@ -24,8 +24,8 @@ scan gate is recorded on a Tester assignment (a Security specialist record ends
 in `implemented`):
 
 ```bash
-node .opencode/scripts/track.mjs assign "TASK-X" Tester "security gate for src/" \
-  --command "node .opencode/scripts/security-check.mjs src"
+node .opencode/scripts/track.mts assign "TASK-X" Tester "security gate for src/" \
+  --command "node .opencode/scripts/security-check.mts src"
 # findings (exit 1) -> tracker records FAIL automatically with the output as reason
 ```
 

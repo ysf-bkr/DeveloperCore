@@ -2,7 +2,7 @@
 
 > DeveloperCore writes task items here from the acceptance criteria in AGENTS.md and docs/.
 > Every item carries a **stable id** (`TASK-1`, `TASK-2`, …) — it is the tracker's `task_ref`,
-> used verbatim in `track.mjs assign` and never reworded (attempt counting and PASS
+> used verbatim in `track.mts assign` and never reworded (attempt counting and PASS
 > propagation key on it).
 > Each item: target file(s), expected behavior, acceptance criteria, verification command, test scenario.
 

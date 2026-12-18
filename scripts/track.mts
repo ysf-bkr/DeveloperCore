@@ -30,6 +30,53 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
+/**
+ * TypeScript via Node type-stripping (Node >= 22.6 runs .ts directly), so the
+ * tracker keeps its zero-dependency design: no build step, no tsc, no
+ * @types/node at runtime. The types below are structural and erasable.
+ */
+
+interface SqliteStatement {
+  run(...params: unknown[]): { changes: number | bigint; lastInsertRowid: number | bigint };
+  get(...params: unknown[]): unknown;
+  all(...params: unknown[]): unknown[];
+}
+
+interface SqliteConnection {
+  exec(sql: string): void;
+  prepare(sql: string): SqliteStatement;
+}
+
+interface AssignmentRow {
+  id: number;
+  task_ref: string;
+  agent: string;
+  description: string;
+  status: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
+  criteria: string;
+  command: string;
+  evidence: string;
+  verification_ref: string;
+  attempt: number;
+  owner: string;
+  lease_until: string;
+  depends_on: string;
+  files: string;
+}
+
+interface EventRow {
+  id: number;
+  task_id: number;
+  from_status: string;
+  to_status: string;
+  note: string;
+  created_at: string;
+  actor: string;
+}
+
 const DEFAULT_DB = path.join(process.cwd(), ".opencode", "tasks.db");
 const DB = process.env.DEVELOPERCORE_TRACK_DB || DEFAULT_DB;
 const CMD_TIMEOUT = parseInt(process.env.DEVELOPERCORE_CMD_TIMEOUT || "600", 10);
@@ -44,11 +91,11 @@ const VALID_AGENTS = new Set([
 const STATES = new Set(["assigned", "running", "implemented", "PASS", "FAIL"]);
 
 // Full ISO-8601 UTC timestamp (with milliseconds and Z) — unambiguous and sortable.
-const now = () => new Date().toISOString();
+const now = (): string => new Date().toISOString();
 
-function db() {
+function db(): SqliteConnection {
   mkdirSync(path.dirname(DB), { recursive: true });
-  const con = new DatabaseSync(DB);
+  const con = new DatabaseSync(DB) as unknown as SqliteConnection;
   con.exec("PRAGMA journal_mode=WAL");
   con.exec("PRAGMA busy_timeout=5000");
   con.exec(`CREATE TABLE IF NOT EXISTS assignments (
@@ -86,38 +133,40 @@ function db() {
     ["assignments", "depends_on", "TEXT NOT NULL DEFAULT ''"],
     ["assignments", "files", "TEXT NOT NULL DEFAULT ''"],
     ["events", "actor", "TEXT NOT NULL DEFAULT ''"],
-  ]) {
-    const present = new Set(con.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name));
+  ] as const) {
+    const present = new Set(
+      (con.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name)
+    );
     if (!present.has(col)) con.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`);
   }
   return con;
 }
 
-const fail = (msg) => { console.error(msg); process.exit(1); };
+const fail = (msg: string): never => { console.error(msg); process.exit(1); };
 
-function checkAgent(agent) {
+function checkAgent(agent: string): string {
   if (!VALID_AGENTS.has(agent)) {
     fail(`ERROR: unknown agent '${agent}'. Valid: ${[...VALID_AGENTS].sort().join(", ")}`);
   }
   return agent;
 }
 
-function getTask(con, id) {
+function getTask(con: SqliteConnection, id: string): AssignmentRow {
   const i = Number(id);
   if (!Number.isInteger(i)) fail(`ERROR: task id must be an integer, got '${id}'`);
-  const row = con.prepare("SELECT * FROM assignments WHERE id = ?").get(i);
+  const row = con.prepare("SELECT * FROM assignments WHERE id = ?").get(i) as AssignmentRow | undefined;
   if (!row) fail(`ERROR: no task with id ${i}`);
   return row;
 }
 
-function nextAttempt(con, taskRef, agent) {
+function nextAttempt(con: SqliteConnection, taskRef: string, agent: string): number {
   const row = con.prepare(
     "SELECT MAX(attempt) AS a FROM assignments WHERE task_ref = ? AND agent = ?"
-  ).get(taskRef, agent);
+  ).get(taskRef, agent) as { a: number | null };
   return (row.a || 0) + 1;
 }
 
-function runCommand(cmd) {
+function runCommand(cmd: string): { rc: number; evidence: string } {
   let rc, out;
   try {
     const res = spawnSync(cmd, { shell: true, timeout: CMD_TIMEOUT * 1000, encoding: "utf8" });
@@ -136,26 +185,26 @@ function runCommand(cmd) {
   return { rc, evidence };
 }
 
-function leaseDeadline() {
+function leaseDeadline(): string {
   return new Date(Date.now() + LEASE_SECONDS * 1000).toISOString();
 }
 
-function activeClaim(con, taskRef, agent) {
+function activeClaim(con: SqliteConnection, taskRef: string, agent: string): AssignmentRow | undefined {
   return con.prepare(
     "SELECT * FROM assignments WHERE task_ref = ? AND agent = ? " +
     "AND status IN ('assigned','running','implemented') AND lease_until > ? " +
     "ORDER BY id DESC LIMIT 1"
-  ).get(taskRef, agent, now());
+  ).get(taskRef, agent, now()) as AssignmentRow | undefined;
 }
 
-function depsSatisfied(con, dependsOn) {
+function depsSatisfied(con: SqliteConnection, dependsOn: string): boolean {
   if (!dependsOn) return true;
   return dependsOn.split(",").map((s) => s.trim()).filter(Boolean).every((ref) =>
     !!con.prepare("SELECT 1 FROM assignments WHERE task_ref = ? AND status = 'PASS' LIMIT 1").get(ref)
   );
 }
 
-function cmdAssign([taskRef, agent, ...rest]) {
+function cmdAssign([taskRef, agent, ...rest]: string[]) {
   let criteria = "", command = "", owner = ACTOR, dependsOn = "", files = "";
   const args = [];
   for (let i = 0; i < rest.length; i++) {
@@ -175,7 +224,7 @@ function cmdAssign([taskRef, agent, ...rest]) {
   // both succeed. BEGIN IMMEDIATE serialises writers; busy_timeout absorbs the
   // brief wait. Existing databases are migrated in db().
   con.exec("BEGIN IMMEDIATE");
-  let info, attempt = 0;
+  let info: { lastInsertRowid: number | bigint }, attempt = 0;
   try {
     const active = activeClaim(con, taskRef, agent);
     if (active) {
@@ -225,7 +274,7 @@ function cmdAssign([taskRef, agent, ...rest]) {
   console.log(`assigned: #${info.lastInsertRowid} ${agent} | ${taskRef} | attempt ${attempt} | owner ${owner}`);
 }
 
-function cmdStart([id]) {
+function cmdStart([id]: string[]) {
   const con = db();
   const row = getTask(con, id);
   if (row.status !== "assigned") {
@@ -238,7 +287,7 @@ function cmdStart([id]) {
   console.log(`started: #${row.id}`);
 }
 
-function propagatePass(con, testerRow, evidence) {
+function propagatePass(con: SqliteConnection, testerRow: AssignmentRow, evidence: string) {
   // Only records that actually reached 'implemented' may be propagated to PASS.
   // A specialist still 'assigned'/'running' (never finished) must NOT be marked
   // PASS just because a Tester record for the same task_ref passed — that would
@@ -246,7 +295,7 @@ function propagatePass(con, testerRow, evidence) {
   const linked = con.prepare(
     "SELECT * FROM assignments WHERE task_ref = ? AND agent != 'Tester' " +
     "AND status = 'implemented'"
-  ).all(testerRow.task_ref);
+  ).all(testerRow.task_ref) as AssignmentRow[];
   for (const r of linked) {
     // Preserve the specialist's own implementation note; append the Tester link.
     const keptNote = r.note ? `${r.note} | via Tester #${testerRow.id}` : `via Tester #${testerRow.id}`;
@@ -262,13 +311,13 @@ function propagatePass(con, testerRow, evidence) {
   const pending = con.prepare(
     "SELECT * FROM assignments WHERE task_ref = ? AND agent != 'Tester' " +
     "AND status IN ('assigned','running')"
-  ).all(testerRow.task_ref);
+  ).all(testerRow.task_ref) as AssignmentRow[];
   for (const r of pending) {
     console.log(`  note: #${r.id} (${r.agent}) is '${r.status}' — not propagated; finish it with 'implemented' first`);
   }
 }
 
-function cmdFinish([id, result, ...rest]) {
+function cmdFinish([id, result, ...rest]: string[]) {
   let cmdFlag = "", note = "", verificationRef = "", criteria = "", commandArg = "";
   const positional = [];
   for (let i = 0; i < rest.length; i++) {
@@ -364,7 +413,7 @@ function cmdFinish([id, result, ...rest]) {
   fail(`ERROR: invalid result '${result}' (PASS | FAIL | implemented)`);
 }
 
-function cmdRetry([id]) {
+function cmdRetry([id]: string[]) {
   const con = db();
   const row = getTask(con, id);
   if (row.status !== "FAIL") {
@@ -387,12 +436,12 @@ function cmdRetry([id]) {
   console.log(`retry: #${row.id} -> new attempt ${attempt} (#${info.lastInsertRowid})`);
 }
 
-function cmdShow([id], asJson) {
+function cmdShow([id]: string[], asJson: boolean) {
   const con = db();
   const row = getTask(con, id);
   const events = con.prepare(
     "SELECT from_status, to_status, note, created_at, actor FROM events WHERE task_id=? ORDER BY id"
-  ).all(row.id);
+  ).all(row.id) as EventRow[];
   if (asJson) { console.log(JSON.stringify({ ...row, events }, null, 2)); return; }
   console.log(`Task #${row.id}  [${row.status}]  attempt ${row.attempt}`);
   console.log(`  agent:      ${row.agent}`);
@@ -415,7 +464,7 @@ function cmdShow([id], asJson) {
   }
 }
 
-function cmdHeartbeat([id]) {
+function cmdHeartbeat([id]: string[]) {
   const con = db();
   const row = getTask(con, id);
   con.prepare("UPDATE assignments SET lease_until=?, updated_at=? WHERE id=?")
@@ -423,10 +472,10 @@ function cmdHeartbeat([id]) {
   console.log(`heartbeat: #${row.id} lease until ${leaseDeadline()}`);
 }
 
-function cmdNext(args) {
+function cmdNext(args: string[]) {
   const con = db();
   const agentFilter = args.includes("--agent") ? args[args.indexOf("--agent") + 1] : undefined;
-  const rows = con.prepare("SELECT * FROM assignments WHERE status='assigned' ORDER BY id").all()
+  const rows = (con.prepare("SELECT * FROM assignments WHERE status='assigned' ORDER BY id").all() as AssignmentRow[])
     .filter((r) => !agentFilter || r.agent === agentFilter)
     .filter((r) => depsSatisfied(con, r.depends_on));
   if (!rows.length) { console.log("(no ready assignments)"); return; }
@@ -437,7 +486,7 @@ function cmdNext(args) {
   }
 }
 
-function cmdList(agent, status, asJson) {
+function cmdList(agent: string | undefined, status: string | undefined, asJson: boolean) {
   const con = db();
   let q = "SELECT * FROM assignments WHERE 1=1";
   const args = [];
@@ -447,7 +496,7 @@ function cmdList(agent, status, asJson) {
     q += " AND status = ?"; args.push(status);
   }
   q += " ORDER BY id";
-  const rows = con.prepare(q).all(...args);
+  const rows = con.prepare(q).all(...args) as AssignmentRow[];
   if (asJson) { console.log(JSON.stringify(rows, null, 2)); return; }
   if (!rows.length) { console.log("(no assignments)"); return; }
   console.log(`ID   AGENT          STATUS      ATT  EVID  TASK REF               DESCRIPTION`);
@@ -466,7 +515,7 @@ function cmdSummary() {
     "SELECT agent, status, COUNT(*) AS n, " +
     "SUM(CASE WHEN status='PASS' AND evidence='' THEN 1 ELSE 0 END) AS bad_pass " +
     "FROM assignments GROUP BY agent, status ORDER BY agent"
-  ).all();
+  ).all() as { agent: string; status: string; n: number; bad_pass: number | null }[];
   if (!rows.length) { console.log("(no assignments)"); return; }
   console.log(`AGENT          STATUS      N   NOTE`);
   for (const r of rows) {
@@ -476,7 +525,7 @@ function cmdSummary() {
 }
 
 function main() {
-  const [cmd, ...args] = process.argv.slice(2);
+  const [cmd, ...args] = process.argv.slice(2) as string[];
   switch (cmd) {
     case "init": db(); console.log("tracker ready:", DB); break;
     case "assign": cmdAssign(args); break;
@@ -494,7 +543,7 @@ function main() {
     }
     case "summary": cmdSummary(); break;
     default:
-      fail(`Usage: track.mjs {init|assign|start|finish|retry|show|list|summary} ...\n` +
+      fail(`Usage: track.mts {init|assign|start|finish|retry|show|list|summary} ...\n` +
         "  assign <task_ref> <Agent> <description...> [--criteria c] [--command cmd]\n" +
         "  finish <id> PASS [command] | finish <id> FAIL --note reason | finish <id> implemented [note]\n" +
         "  retry <id> | show <id> [--json] | list [--agent A] [--status S] [--json] | summary");

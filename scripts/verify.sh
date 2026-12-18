@@ -16,16 +16,17 @@ bad()  { echo "  FAIL: $1"; FAIL=$((FAIL+1)); }
 echo "== 1. Syntax =="
 python3 -m py_compile install.py 2>/dev/null && ok "install.py" || bad "install.py"
 bash -n install.sh && ok "install.sh" || bad "install.sh"
-node --check scripts/track.mjs && ok "track.mjs" || bad "track.mjs"
-node --check scripts/security-check.mjs && ok "security-check.mjs" || bad "security-check.mjs"
-node --check scripts/check-consistency.mjs && ok "check-consistency.mjs" || bad "check-consistency.mjs"
+# .ts sources: `node --check` does not apply type stripping, so smoke-run them instead
+DEVELOPERCORE_TRACK_DB="$TMP/syntax.db" node scripts/track.mts summary >/dev/null 2>&1 && ok "track.mts" || bad "track.mts"
+node scripts/security-check.mts --stdin </dev/null >/dev/null 2>&1 && ok "security-check.mts" || bad "security-check.mts"
+node scripts/check-consistency.mts >/dev/null 2>&1 && ok "check-consistency.mts" || bad "check-consistency.mts"
 
 echo "== 2. Install (python path) =="
 mkdir -p "$TMP/p1" && cd "$TMP/p1"
 python3 "$ROOT/install.py" --no-tokeneconomizer --source "$ROOT" >/dev/null 2>&1 \
   && ok "install.py" || bad "install.py"
-for f in .opencode/agents/developercore.md .opencode/scripts/track.mjs \
-         .opencode/scripts/security-check.mjs .opencode/commands/tasks.md \
+for f in .opencode/agents/developercore.md .opencode/scripts/track.mts \
+         .opencode/scripts/security-check.mts .opencode/commands/tasks.md \
          .opencode/commands/security-scan.md .opencode/templates/tasks/TODO.md; do
   [ -f "$f" ] && ok "file: $f" || bad "missing: $f"
 done
@@ -74,7 +75,7 @@ cd "$ROOT"
 
 echo "== 4. Tracker gates =="
 cd "$TMP/p1"
-TRACK() { node .opencode/scripts/track.mjs "$@"; }
+TRACK() { node .opencode/scripts/track.mts "$@"; }
 TRACK init >/dev/null
 TRACK assign "V-1" Backend "impl" --command "npm test" >/dev/null
 TRACK assign "V-1" Tester "verify" --command "npm test" >/dev/null
@@ -115,11 +116,11 @@ echo "== 5. Security scan gates =="
 mkdir -p src
 echo 'export const ok = () => 42;' > src/clean.js
 printf 'ev''al(x);\n' > src/bad.js
-node .opencode/scripts/security-check.mjs src/clean.js >/dev/null 2>&1 \
+node .opencode/scripts/security-check.mts src/clean.js >/dev/null 2>&1 \
   && ok "clean file -> exit 0" || bad "clean file scan"
-node .opencode/scripts/security-check.mjs src/bad.js >/dev/null 2>&1 \
+node .opencode/scripts/security-check.mts src/bad.js >/dev/null 2>&1 \
   && bad "bad file should exit 1" || ok "bad file -> exit 1"
-TRACK assign "SEC-1" Tester "sec gate" --command "node .opencode/scripts/security-check.mjs src/bad.js" >/dev/null
+TRACK assign "SEC-1" Tester "sec gate" --command "node .opencode/scripts/security-check.mts src/bad.js" >/dev/null
 TRACK finish 11 PASS 2>/dev/null | grep -q "FAIL (command exited 1)" && ok "scan gate -> auto FAIL" || bad "scan gate"
 
 echo "== 4b. Parallel tracking gates =="
@@ -151,7 +152,7 @@ TRACK assign "V-FILE-C" Backend "c" --owner c --files "src/c.js" >/dev/null \
 cd "$ROOT"
 
 echo "== 6. Cross-file consistency =="
-if node scripts/check-consistency.mjs; then ok "cross-file consistency gate"; else bad "cross-file consistency gate"; fi
+if node scripts/check-consistency.mts; then ok "cross-file consistency gate"; else bad "cross-file consistency gate"; fi
 
 echo ""
 echo "RESULT: $PASS ok, $FAIL fail"

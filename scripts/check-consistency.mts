@@ -7,7 +7,7 @@
  * pre-commit hook). Exit 0 = consistent, 1 = drift found.
  *
  * Checks:
- *  1. Agent roster: agents/*.md  ↔ track.mjs VALID_AGENTS ↔ install.py AGENT_FILES
+ *  1. Agent roster: agents/*.md  ↔ track.mts VALID_AGENTS ↔ install.py AGENT_FILES
  *     ↔ install.sh case map ↔ install.ps1 $map ↔ README roster table
  *     ↔ developercore.md specialist roster.
  *  2. Default models: every agent declares one; the verification chain
@@ -23,11 +23,11 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
 
 const ROOT = process.cwd();
-const read = (p) => readFileSync(path.join(ROOT, p), "utf8");
+const read = (p: string): string => readFileSync(path.join(ROOT, p), "utf8");
 
 let pass = 0, fail = 0;
-const ok = (m) => { console.log(`  ok: ${m}`); pass++; };
-const bad = (m) => { console.log(`  FAIL: ${m}`); fail++; };
+const ok = (m: string): void => { console.log(`  ok: ${m}`); pass++; };
+const bad = (m: string): void => { console.log(`  FAIL: ${m}`); fail++; };
 
 const ALL_AGENTS = ["DeveloperCore", "Backend", "Frontend", "Database", "Mobile", "Security", "Tester"];
 const SPECIALISTS = ["Backend", "Frontend", "Database", "Mobile", "Security"];
@@ -46,10 +46,10 @@ const rosterOk = ALL_AGENTS.every((a) => fromAgentFiles.has(a)) && fromAgentFile
 rosterOk ? ok(`agents/*.md declares exactly ${ALL_AGENTS.length} agents`)
          : bad(`agents/*.md roster drifted: [${[...fromAgentFiles].join(", ")}]`);
 
-const trackSrc = read("scripts/track.mjs");
+const trackSrc = read("scripts/track.mts");
 const trackSet = new Set((trackSrc.match(/VALID_AGENTS = new Set\(\[([^\]]+)\]/) || [])[1]?.match(/"(\w+)"/g)?.map((s) => s.slice(1, -1)) || []);
 [...ALL_AGENTS].every((a) => trackSet.has(a)) && trackSet.size === ALL_AGENTS.length
-  ? ok("track.mjs VALID_AGENTS matches") : bad(`track.mjs VALID_AGENTS drifted: [${[...trackSet].join(", ")}]`);
+  ? ok("track.mts VALID_AGENTS matches") : bad(`track.mts VALID_AGENTS drifted: [${[...trackSet].join(", ")}]`);
 
 const pySrc = read("install.py");
 const pySet = new Set((pySrc.match(/AGENT_FILES = \{([\s\S]*?)\}/) || [])[1]?.match(/"(\w+)"\s*:/g)?.map((s) => s.match(/"(\w+)"/)[1]) || []);
@@ -78,7 +78,7 @@ expectedRoster.every((a) => dcRoster.has(a)) && dcRoster.size === expectedRoster
 
 /* ---- 2. Default models ---------------------------------------------- */
 console.log("== consistency: default models ==");
-const models = {};
+const models: Record<string, string> = {};
 for (const f of agentFiles) {
   const m = read(`agents/${f}`).match(/^model:\s*(\S+)/m);
   if (!m) { bad(`agents/${f} has no model:`); continue; }
@@ -143,13 +143,14 @@ for (const [name, src] of [["install.py", pySrc], ["install.sh", shSrc], ["insta
 console.log(`\n== consistency: orchestration discipline ==`);
 const dc = read("agents/developercore.md");
 const allAgentFiles = ["developercore", ...SPECIALISTS.map((a) => a.toLowerCase()), "tester"];
-const guards = [
+const guards: [string, boolean][] = [
   ["project boundary check present", dc.includes("Project boundary check (FIRST")],
   ["first-round compliance check present", dc.includes("First-round compliance check")],
   ["no broad bash shell allow", !dc.includes('resource: "bash *"')],
   ["no broad python3 shell allow", !dc.includes('resource: "python3 *"')],
   ["no broad curl shell allow", !dc.includes('resource: "curl *"')],
-  ["specialists cannot call the tracker", SPECIALISTS.every((a) => read(`agents/${a.toLowerCase()}.md`).includes('resource: "node .opencode/scripts/track.mjs*"'))],
+  ["specialists cannot call the tracker", SPECIALISTS.every((a) => read(`agents/${a.toLowerCase()}.md`).includes('resource: "node .opencode/scripts/track.mts*"'))],
+  ["specialists cannot edit tasks/", SPECIALISTS.every((a) => read(`agents/${a.toLowerCase()}.md`).includes('resource: "tasks/**"'))],
   [".opencode/** edit denied for all 7 agents", allAgentFiles.every((f) => read(`agents/${f}.md`).includes('resource: ".opencode/**"'))],
   ["agent backup in install.py", pySrc.includes('replace_dir(bundle / "agents"')],
   ["agent backup in install.sh", shSrc.includes('backup_dir "$OC/agents"')],
@@ -161,6 +162,7 @@ const guards = [
   ["dependencies, next, heartbeat supported", trackSrc.includes("--depends-on") && trackSrc.includes("function cmdNext") && trackSrc.includes("function cmdHeartbeat")],
   ["file ownership conflict guard", trackSrc.includes("--files") && trackSrc.includes("file ownership conflict")],
   ["parallel rounds policy present", dc.includes("## Parallel rounds") && dc.includes("Cap the round at 2–3 tasks")],
+  ["no shell chaining rule present", dc.includes("Never chain shell commands")],
 ];
 for (const [label, condition] of guards) condition ? ok(label) : bad(label);
 

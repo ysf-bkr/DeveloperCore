@@ -10,4 +10,4 @@ Arguments:
 
 Run the shell command below and give the user only a short confirmation. Do NOT hide errors: attempt-limit and argument errors must reach the user verbatim:
 
-!`node .opencode/scripts/track.mjs assign "$2" "$1" "$2" 2>&1`
+!`node .opencode/scripts/track.mts assign "$2" "$1" "$2" 2>&1`

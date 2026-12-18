@@ -15,7 +15,9 @@
 - Repo-root `opencode.json` now uses a relative `instructions` path (portable across machines).
 - Installers now back up existing agent files before replacement (`install.py`, `install.sh`, `install.ps1`; `install.bat` delegates to them) — custom model lines and local edits are recoverable under `.opencode/.backups/<timestamp>/agents/` instead of being silently overwritten. `verify.sh` checks this dynamically; `check-consistency.mjs` guards all three installers.
 - All installers now warn (never block) when the target directory is the home/temp folder or has no project markers — prevents silent installs into the wrong root while still allowing a brand-new empty project.
-- Slash-command templates no longer say "Python command" (the tracker is Node-based since 0.1.0).
+- Specialists can no longer edit `tasks/**` (permission deny + Forbidden rule): task records are the orchestrator's single source of truth — specialists report back in their final response instead. Guarded by the consistency gate.
+- `install.py` model fallback now filters obvious non-chat models (embedding/rerank/ASR/OCR/guard/...) before choosing a fallback, so an agent can no longer silently end up on a transcription or embedding model when its bundled default is unavailable.
+- **Scripts converted to TypeScript**: `track.mjs`, `security-check.mjs` and `check-consistency.mjs` are now `track.mts`, `security-check.mts`, `check-consistency.mts` — typed (row/statement interfaces, typed signatures), ESM-explicit via the `.mts` extension (no MODULE_TYPELESS warning), executed directly through Node type-stripping (Node >= 22.6, no build step, no tsc, still zero-dependency). All references updated across agents (permission patterns now `node .opencode/scripts/track.mts*`), slash commands, README, skill docs, installers and `verify.sh`; `verify.sh` smoke-runs the `.mts` sources (`node --check` does not strip types). Old `.mjs` files are removed from installs by the scripts-dir backup/replace.
 
 ## 0.1.0 — 2026-12-18
 

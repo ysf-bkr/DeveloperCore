@@ -43,7 +43,7 @@ AGENT_FILES = {
 
 # Canonical /install command text. The bash and PowerShell fallbacks embed the
 # same wording (only the platform-specific fetch command differs) — keep the
-# three in sync; scripts/check-consistency.mjs + verify.sh guard the shared parts.
+# three in sync; scripts/check-consistency.mts + verify.sh guard the shared parts.
 INSTALL_COMMAND = {
     "description": "Install/refresh DeveloperCore in this project (accepts a GitHub repository URL)",
     "template": (
@@ -221,9 +221,19 @@ def resolve_models(bundle: Path, explicitly_chosen: dict[str, str]) -> dict[str,
 
     resolved = dict(explicitly_chosen)
     current = read_current_models(bundle)
+
+    def chat_like(mid: str) -> bool:
+        """Heuristic: skip obvious non-chat models (embedding, rerank, ASR, ...) so
+        the fallback never silently assigns a transcription/embedding model to an agent."""
+        non_chat = ("embed", "rerank", "asr", "tts", "speech", "ocr", "guard",
+                    "decision", "translate", "detector", "video", "whisper", "safety")
+        return not any(k in mid.lower() for k in non_chat)
+
     free = [m for m in available if m.startswith("opencode/")]
-    # prefer a generally capable free model as fallback, else the first id
-    fallback = free[0] if free else available[0]
+    free_chat = [m for m in free if chat_like(m)]
+    any_chat = [m for m in available if chat_like(m)]
+    # prefer a chat-capable free model, then any chat-capable model, then anything
+    fallback = (free_chat or free or any_chat or available)[0]
 
     for agent, default in current.items():
         if agent in resolved:

@@ -10,4 +10,4 @@ Arguments:
 
 Present the command output as a table. Do not hide errors — invalid agent/status messages must reach the user:
 
-!`node .opencode/scripts/track.mjs list ${1:+--agent "$1"} ${2:+--status "$2"} 2>&1`
+!`node .opencode/scripts/track.mts list ${1:+--agent "$1"} ${2:+--status "$2"} 2>&1`

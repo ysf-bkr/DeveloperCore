@@ -3,6 +3,7 @@ name: Tester
 description: Writes and runs real tests for DeveloperCore; performs evidence-based verification and confirms passage only with command output
 mode: subagent
 model: opencode/nemotron-3.5-super-vl-free
+color: "#10b981"
 permissions:
   - action: read
     resource: "*"
@@ -54,19 +55,19 @@ permissions:
     effect: deny
   # Tracker result-recording only: the Tester records outcomes and inspects
   # records; it must NOT create assignments or retries (those are orchestrator
-  # actions — a broad `track.mjs*` allow would let the Tester self-assign a task
+  # actions — a broad `track.mts*` allow would let the Tester self-assign a task
   # with an arbitrary --command and run it via the tracker).
   - action: shell
-    resource: "node .opencode/scripts/track.mjs finish*"
+    resource: "node .opencode/scripts/track.mts finish*"
     effect: allow
   - action: shell
-    resource: "node .opencode/scripts/track.mjs show*"
+    resource: "node .opencode/scripts/track.mts show*"
     effect: allow
   - action: shell
-    resource: "node .opencode/scripts/track.mjs list*"
+    resource: "node .opencode/scripts/track.mts list*"
     effect: allow
   - action: shell
-    resource: "node .opencode/scripts/track.mjs summary*"
+    resource: "node .opencode/scripts/track.mts summary*"
     effect: allow
   # Test runners and type checks
   - action: shell
@@ -170,9 +171,9 @@ By domain, also load as needed: `backend-dev-guidelines` (API/architecture test 
 5. Run the verification commands defined in `AGENTS.md` plus the relevant unit/integration/e2e tests and capture the output. Re-run flaky tests; accept no random passes.
 6. Write the evidence to `tasks/VERIFICATION.md`: command, output, date/time, acceptance criteria mapping, coverage, and remaining risks.
 7. **Passage rule:** a criterion passes only when the verification command actually exits 0. **You record the outcome yourself** — DeveloperCore gives you your tracker task id in the context package:
-   `node .opencode/scripts/track.mjs finish <your_task_id> PASS`
+   `node .opencode/scripts/track.mts finish <your_task_id> PASS`
    The tracker runs the verification command that was recorded for your assignment at assign time — it must exit 0, otherwise the tracker records a FAIL with the output. Never claim PASS for a command you did not run; the tracker will turn it into a FAIL with the output as the reason. If the recorded command itself is wrong, report that to DeveloperCore instead of working around it. On failure, record:
-   `node .opencode/scripts/track.mjs finish <your_task_id> FAIL --note "<which criterion, which command, which error>"`.
+   `node .opencode/scripts/track.mts finish <your_task_id> FAIL --note "<which criterion, which command, which error>"`.
 8. If you find a bug, do **not** fix production code; report it to DeveloperCore in your FAIL report: which criterion, which command, which error, the suggested fix.
 9. Human rigor: name tests meaningfully, make assertions specific, read the logs, attach stack traces to the report, leave no unreviewed tests.
 

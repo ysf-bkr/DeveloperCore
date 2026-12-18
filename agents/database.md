@@ -3,6 +3,7 @@ name: Database
 description: Implements DeveloperCore's database tasks — schema design, migration discipline, index and query optimization, transactions and data integrity
 mode: subagent
 model: opencode/deepseek-v4.1-flash-free
+color: "#3b82f6"
 permissions:
   - action: read
     resource: "*"
@@ -26,14 +27,20 @@ permissions:
     resource: "*"
     effect: deny
   # Orchestration machinery is read-only, and the tracker is orchestrator-only:
-  # a specialist must never edit `.opencode/**` or call `track.mjs` (a specialist
+  # a specialist must never edit `.opencode/**` or call `track.mts` (a specialist
   # that could `assign` a Tester record with an arbitrary --command could forge
   # its own PASS). Placed after the broad allows — last match wins.
   - action: edit
     resource: ".opencode/**"
     effect: deny
   - action: shell
-    resource: "node .opencode/scripts/track.mjs*"
+    resource: "node .opencode/scripts/track.mts*"
+    effect: deny
+  # Task records are the orchestrator's single source of truth: specialists
+  # report back in their final response; they never edit tasks/ (TODO state
+  # and PASS bookkeeping are tracker-gated).
+  - action: edit
+    resource: "tasks/**"
     effect: deny
 ---
 
@@ -62,4 +69,4 @@ Load and apply with the `skill` tool before writing code:
 6. Human rigor: try every migration twice (up + rollback), think about data-loss scenarios, back up "it works" claims with command output. Leave no "examples" or "drafts".
 7. Report to DeveloperCore: changed files, commands run, command outputs, issues encountered, remaining risks, and suggested test scenarios.
 
-Forbidden: launching other agents, editing anything under `.opencode/**` (the tracker and agent definitions are read-only), calling `track.mjs`, expanding the AGENTS.md/docs scope, calling a migration "safe" without verification, giving the user direct summaries.
+Forbidden: launching other agents, editing anything under `.opencode/**` (the tracker and agent definitions are read-only), calling `track.mts`, editing `tasks/` records (report back instead), expanding the AGENTS.md/docs scope, calling a migration "safe" without verification, giving the user direct summaries.

@@ -38,7 +38,7 @@ Bir görev ancak Tester'ın komut çıktısı üretmesiyle "geçti" sayılır. �
 - Test onayı olmadan hiçbir görevi "bitti" saymaz
 - Alt ajanlar birbirini çağıramaz (zincir tek yönlüdür: sadece DeveloperCore başlatır)
 - **Orkestratör asla kod yazmaz/düzenlemez** — her uygulama ilgili uzmana devredilir ve orkestratör raporu bekler; orkestratörün shell erişimi de buna göre daraltılmıştır (tracker, salt-okunur git, kurulum aracıları)
-- `.opencode/**` (ajan tanımları, `track.mjs`, şablonlar, komutlar) **tüm ajanlar için salt okunurdur** — hiçbir ajan kendi denetim mekanizmasını düzenleyemez; uzmanların ve Tester'ın `track.mjs` erişimi de kısıtlıdır (uzmanlar: hiç yok; Tester: yalnız `finish/show/list/summary`)
+- `.opencode/**` (ajan tanımları, `track.mts`, şablonlar, komutlar) **tüm ajanlar için salt okunurdur** — hiçbir ajan kendi denetim mekanizmasını düzenleyemez; uzmanların ve Tester'ın `track.mts` erişimi de kısıtlıdır (uzmanlar: hiç yok; Tester: yalnız `finish/show/list/summary`)
 - `tasks/` dizinini kurulumda kopyalamaz; projede ihtiyaç olunca kendisi oluşturur
 - Kanıtı olmayan "görünüşte tamam" durumunu asla `COMPLIANT` yazmaz (`NOT_REVIEWED` yazar)
 
@@ -75,7 +75,7 @@ Aynı grubun ajanları aynı modeli paylaşır; iki farklı model kullanmak zoru
 
 Hedef proje dizininde OpenCode'u açın ve şunu yapıştırın:
 
-> DeveloperCore kurulumunu yap. Kaynak: GitHub — https://github.com/ysf-bkr/DeveloperCore.git. Adımlar: (1) proje kökünde olduğunu doğrula, (2) kurulum betiğini indir ve çalıştır: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.py -o /tmp/dc-install.py && python3 /tmp/dc-install.py --repo-url https://github.com/ysf-bkr/DeveloperCore.git` (Python yoksa: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.sh -o /tmp/dc-install.sh && bash /tmp/dc-install.sh --repo-url https://github.com/ysf-bkr/DeveloperCore.git`), (3) çıktıdan 7 ajan, 15 skill, instructions, templates, 7 slash komutu, track.mjs ve TokenEconomizer eklentisinin kurulduğunu doğrula, (4) `opencode.json`'da `instructions`/`commands` eklendiğini ve mevcut ayarların korunduğunu kontrol et, (5) `opencode models` ile model listesini gösterip ajan grupları (orkestratör+Tester, uzmanlar) için model seçimi sor, (6) `opencode service restart` çalıştır ve özet ver.
+> DeveloperCore kurulumunu yap. Kaynak: GitHub — https://github.com/ysf-bkr/DeveloperCore.git. Adımlar: (1) proje kökünde olduğunu doğrula, (2) kurulum betiğini indir ve çalıştır: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.py -o /tmp/dc-install.py && python3 /tmp/dc-install.py --repo-url https://github.com/ysf-bkr/DeveloperCore.git` (Python yoksa: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.sh -o /tmp/dc-install.sh && bash /tmp/dc-install.sh --repo-url https://github.com/ysf-bkr/DeveloperCore.git`), (3) çıktıdan 7 ajan, 15 skill, instructions, templates, 7 slash komutu, track.mts ve TokenEconomizer eklentisinin kurulduğunu doğrula, (4) `opencode.json`'da `instructions`/`commands` eklendiğini ve mevcut ayarların korunduğunu kontrol et, (5) `opencode models` ile model listesini gösterip ajan grupları (orkestratör+Tester, uzmanlar) için model seçimi sor, (6) `opencode service restart` çalıştır ve özet ver.
 
 Yerel bir kopyanız varsa 2. adımda onu da kullanabilirsiniz: `bash <yerel-dizin>/install.sh`.
 
@@ -90,7 +90,7 @@ Yerel bir kopyanız varsa 2. adımda onu da kullanabilirsiniz: `bash <yerel-dizi
 
 ### Python gerekmez (kurulum da, görev takibi de)
 
-Takip betiği `track.mjs` saf Node.js'dir (`node:sqlite` + `child_process`, bağımlılık yok) — OpenCode kurulu her makinede çalışır. Kurulum tarafında Python yalnızca `install.py`'nin tam özellikli yolunu zenginleştirir:
+Takip betiği `track.mts` saf Node.js'dir (`node:sqlite` + `child_process`, bağımlılık yok) — OpenCode kurulu her makinede çalışır. Kurulum tarafında Python yalnızca `install.py`'nin tam özellikli yolunu zenginleştirir:
 
 | Platform | Python varsa | Python yoksa |
 |---|---|---|
@@ -115,7 +115,7 @@ Her alt-ajan ataması `.opencode/tasks.db`'ye yazılır: ajan, görev, durum, **
 - Görev kimliği (`task_ref`) TODO maddesinin **stabil kimliğidir** (`TASK-N`) ve her atamada birebir aynı kullanılır — yeniden yazılırsa (paraphrase) deneme sayacı sıfırlanır
 - **Paralel güvenlik:** `assign` atomik bir claim'dir — aynı `(task_ref, agent)` için ikinci canlı atama reddedilir; uzun işlerde `heartbeat` ile lease yenilenir; `--depends-on` ön koşul görevi PASS olmadan açtırmaz; `--files` ile kaydedilen hedef dosyalar çakışırsa ikinci görev reddedilir; her geçişte **actor** (kullanıcı/oturum) kaydedilir. SQLite WAL modunda çalışır, böylece eşzamanlı oturumlar birbirini engellemez
 
-İleri seviye (elle): `node .opencode/scripts/track.mjs {init|assign|start|finish|retry|heartbeat|next|show|list|summary}` — DB yolu `DEVELOPERCORE_TRACK_DB`, komut zaman aşımı `DEVELOPERCORE_CMD_TIMEOUT`, deneme limiti `DEVELOPERCORE_MAX_ATTEMPTS`, lease süresi `DEVELOPERCORE_LEASE_SECONDS` (varsayılan 3600 sn), aktör `DEVELOPERCORE_ACTOR` / `--owner` ile değiştirilir. `next`, ön koşulları tamamlanmış hazır atamaları listeler. **Paralel turlar** (2–3 görev) yalnızca dosyalar ve doğrulama komutları birbirinden izole ise açılır; aksi halde görevler sırayla yürütülür.
+İleri seviye (elle): `node .opencode/scripts/track.mts {init|assign|start|finish|retry|heartbeat|next|show|list|summary}` — DB yolu `DEVELOPERCORE_TRACK_DB`, komut zaman aşımı `DEVELOPERCORE_CMD_TIMEOUT`, deneme limiti `DEVELOPERCORE_MAX_ATTEMPTS`, lease süresi `DEVELOPERCORE_LEASE_SECONDS` (varsayılan 3600 sn), aktör `DEVELOPERCORE_ACTOR` / `--owner` ile değiştirilir. `next`, ön koşulları tamamlanmış hazır atamaları listeler. **Paralel turlar** (2–3 görev) yalnızca dosyalar ve doğrulama komutları birbirinden izole ise açılır; aksi halde görevler sırayla yürütülür.
 
 | Komut | İşlev |
 |---|---|
@@ -128,15 +128,15 @@ Her alt-ajan ataması `.opencode/tasks.db`'ye yazılır: ajan, görev, durum, **
 | `/task-retry 3` | FAIL göreve yeni deneme aç (eski kayıt korunur) |
 | `/security-scan` | Kodda temel tehlikeli pattern taraması (isteğe bağlı) |
 
-İleri seviye (elle): `node .opencode/scripts/track.mjs {init|assign|start|finish|retry|show|list|summary}` — DB yolu `DEVELOPERCORE_TRACK_DB`, komut zaman aşımı `DEVELOPERCORE_CMD_TIMEOUT`, deneme limiti `DEVELOPERCORE_MAX_ATTEMPTS` ile değiştirilir.
+İleri seviye (elle): `node .opencode/scripts/track.mts {init|assign|start|finish|retry|show|list|summary}` — DB yolu `DEVELOPERCORE_TRACK_DB`, komut zaman aşımı `DEVELOPERCORE_CMD_TIMEOUT`, deneme limiti `DEVELOPERCORE_MAX_ATTEMPTS` ile değiştirilir.
 
 ## Güvenlik taraması (isteğe bağlı)
 
 `security-monitor` skill'i ve `/security-scan` komutu, kodda temel tehlikeli pattern'leri arar (sıfır bağımlılık, sadece Node):
 
 - **Tarananlar:** string-build SQL sorguları (SQLi), `eval`/`new Function`, hardcoded secret görünümlü string'ler, `exec*` içinde interpolasyon, `innerHTML`/`dangerouslySetInnerHTML` (XSS), zayıf hash (md5/sha1)
-- **Kullanım:** `/security-scan` veya `node .opencode/scripts/security-check.mjs src apps`
-- **Tracker kapısı olabilir:** `assign ... --command "node .opencode/scripts/security-check.mjs src"` → exit 0 şartı PASS için zorunlu
+- **Kullanım:** `/security-scan` veya `node .opencode/scripts/security-check.mts src apps`
+- **Tracker kapısı olabilir:** `assign ... --command "node .opencode/scripts/security-check.mts src"` → exit 0 şartı PASS için zorunlu
 - **Dürüst sınır:** pattern bazlı kaba bir filtredir; taint analizi, dependency audit (`npm audit` ayrı çalıştırın) ve secret-history taraması YOKTUR. Temiz sonuç "güvenli" demek değildir.
 
 ## Kaldığı yerden devam
@@ -153,7 +153,7 @@ DeveloperCore/
 ├── agents/          # 7 ajan tanımı
 ├── skills/          # 15 skill (Node/TS/Go/Rust, React/Vue/Next/RN, security, test...)
 ├── commands/        # 7 slash komutu (/tasks, /task-*, /security-scan)
-├── scripts/         # track.mjs + security-check.mjs + verify.sh + check-consistency.mjs
+├── scripts/         # track.mts + security-check.mts + verify.sh + check-consistency.mts
 ├── instructions/    # skill-auto.md (otomatik skill eşleştirme)
 └── templates/       # AGENTS.md house rules + tasks/ dosya şablonları
 ```
@@ -182,7 +182,7 @@ Aynı oturumda negatif yollar da doğrulandı: uzman kaydında PASS reddi, `true
 | Adım | Canlı sonuç |
 |---|---|
 | Bağlam okuma | AGENTS.md + docs/requirements.md okundu, TASK-1 seçildi |
-| Tracker kaydı | Ajan `track.mjs assign` komutunu doğru sözdizimiyle kendisi kurdu (Backend #1 + Tester #2, `--command` ile) |
+| Tracker kaydı | Ajan `track.mts assign` komutunu doğru sözdizimiyle kendisi kurdu (Backend #1 + Tester #2, `--command` ile) |
 | Uygulama | Express 5 ESM app + gerçek supertest entegrasyon testi yazıldı (mock yok) |
 | Kanıt zinciri | `finish 1 implemented` → `finish 2 PASS`: **tracker komutu kendisi çalıştırdı**, exit=0, Backend otomatik yayıldı |
 | Dosya üretimi | TODO (işaretli) + STATUS + VERIFICATION + DONE şablonlardan üretildi |
@@ -196,19 +196,19 @@ Bir görevin uçtan uca akışı — aşağıdaki çıktılar gerçek test kayı
 
 ```bash
 # 1. Orkestratör: uzman + Tester kaydı, doğrulama komutu atanırken kilitlenir
-$ node .opencode/scripts/track.mjs assign "TASK-1" Backend "implement Users API" --command "npm --prefix apps/backend test"
+$ node .opencode/scripts/track.mts assign "TASK-1" Backend "implement Users API" --command "npm --prefix apps/backend test"
 assigned: #1 Backend | TASK-1 | attempt 1
-$ node .opencode/scripts/track.mjs assign "TASK-1" Tester "verify TASK-1" --command "npm --prefix apps/backend test"
+$ node .opencode/scripts/track.mts assign "TASK-1" Tester "verify TASK-1" --command "npm --prefix apps/backend test"
 assigned: #2 Tester | TASK-1 | attempt 1
 
 # 2. Uzman bitirir — PASS veremez, sadece 'implemented'
-$ node .opencode/scripts/track.mjs finish 1 implemented "Express 5 app; validation; error shape"
+$ node .opencode/scripts/track.mts finish 1 implemented "Express 5 app; validation; error shape"
 finished: #1 -> implemented (awaiting Tester verification)
 
 # 3. Tester komutu yazar — tracker KENDİSİ çalıştırır
-$ node .opencode/scripts/track.mjs finish 2 PASS "true"        # uydurma komut reddedilir
+$ node .opencode/scripts/track.mts finish 2 PASS "true"        # uydurma komut reddedilir
 ERROR: command mismatch. Recorded at assign time: 'npm --prefix apps/backend test'
-$ node .opencode/scripts/track.mjs finish 2 PASS
+$ node .opencode/scripts/track.mts finish 2 PASS
 finished: #2 -> PASS (exit=0)
   linked: #1 (Backend) -> PASS          # uzman kaydı otomatik yayılır
 ```
@@ -248,7 +248,7 @@ A task passes only when Tester produces command output. Claims are not accepted 
 
 **Does:** manage the project from `AGENTS.md` + `docs/`; dispatch tasks with a full context package (subagents start fresh); demand evidence (PASS without `--evidence` is rejected, FAIL without a reason is rejected); log every assignment, transition and evidence to SQLite; resume from where it stopped (from records if trustworthy, otherwise by **auditing docs against the code line by line**); link the TokenEconomizer plugin during install (`--no-tokeneconomizer` to skip).
 
-**Doesn't:** mark anything done without test sign-off; let subagents launch each other (single-direction chain); let the orchestrator write or edit code — every implementation is delegated to a specialist and the orchestrator waits for the report (its shell access is narrowed accordingly: tracker, read-only git, installer tooling); allow any agent to edit `.opencode/**` (agent definitions, `track.mjs`, templates, commands are read-only for every agent, and the specialists have no `track.mjs` access at all — the Tester only `finish/show/list/summary`); copy `tasks/` during install (created in-project); write `COMPLIANT` for "looks done" without evidence (`NOT_REVIEWED` instead).
+**Doesn't:** mark anything done without test sign-off; let subagents launch each other (single-direction chain); let the orchestrator write or edit code — every implementation is delegated to a specialist and the orchestrator waits for the report (its shell access is narrowed accordingly: tracker, read-only git, installer tooling); allow any agent to edit `.opencode/**` (agent definitions, `track.mts`, templates, commands are read-only for every agent, and the specialists have no `track.mts` access at all — the Tester only `finish/show/list/summary`); copy `tasks/` during install (created in-project); write `COMPLIANT` for "looks done" without evidence (`NOT_REVIEWED` instead).
 
 ## Agents
 
@@ -264,7 +264,7 @@ See the Turkish table above — the roster is identical: DeveloperCore (primary)
 
 **One prompt (works on any machine):** open the target project in OpenCode and paste:
 
-> Install DeveloperCore. Source: GitHub — https://github.com/ysf-bkr/DeveloperCore.git. Steps: (1) verify you are in the project root, (2) download and run the installer: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.py -o /tmp/dc-install.py && python3 /tmp/dc-install.py --repo-url https://github.com/ysf-bkr/DeveloperCore.git` (no Python: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.sh -o /tmp/dc-install.sh && bash /tmp/dc-install.sh --repo-url https://github.com/ysf-bkr/DeveloperCore.git`), (3) verify from the output that 7 agents, 15 skills, instructions, templates, 7 slash commands, track.mjs and the TokenEconomizer plugin were installed, (4) check that `opencode.json` got `instructions`/`commands` added while existing settings were preserved, (5) show `opencode models` and ask for model choices per agent group (orchestrator+Tester, specialists), (6) run `opencode service restart` and summarize.
+> Install DeveloperCore. Source: GitHub — https://github.com/ysf-bkr/DeveloperCore.git. Steps: (1) verify you are in the project root, (2) download and run the installer: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.py -o /tmp/dc-install.py && python3 /tmp/dc-install.py --repo-url https://github.com/ysf-bkr/DeveloperCore.git` (no Python: `curl -sL https://raw.githubusercontent.com/ysf-bkr/DeveloperCore/main/install.sh -o /tmp/dc-install.sh && bash /tmp/dc-install.sh --repo-url https://github.com/ysf-bkr/DeveloperCore.git`), (3) verify from the output that 7 agents, 15 skills, instructions, templates, 7 slash commands, track.mts and the TokenEconomizer plugin were installed, (4) check that `opencode.json` got `instructions`/`commands` added while existing settings were preserved, (5) show `opencode models` and ask for model choices per agent group (orchestrator+Tester, specialists), (6) run `opencode service restart` and summarize.
 
 If you have a local clone, you can use it in step 2 instead: `bash <local-dir>/install.sh`.
 
@@ -291,11 +291,11 @@ Every subagent assignment lands in `.opencode/tasks.db` — agent, task, status,
 - `FAIL` requires a concrete reason; an already-FAIL record cannot be FAILed again without `retry` (the previous reason is never overwritten); retries are separate records; **max 3 attempts per (task id, agent)** — then it stops and escalates to the user
 - The task id (`task_ref`) is the TODO item's **stable id** (`TASK-N`), used verbatim in every assign — rewording it resets the attempt counter
 
-Slash commands: `/tasks`, `/task-add`, `/task-filter`, `/task-show`, `/task-finish <id> PASS "<command>"` (tracker executes it), `/task-finish <id> FAIL "<reason>"`, `/task-retry`, plus `/security-scan` (optional static scan — see below). Manual: `node .opencode/scripts/track.mjs …`; env overrides: `DEVELOPERCORE_TRACK_DB`, `DEVELOPERCORE_CMD_TIMEOUT`, `DEVELOPERCORE_MAX_ATTEMPTS`.
+Slash commands: `/tasks`, `/task-add`, `/task-filter`, `/task-show`, `/task-finish <id> PASS "<command>"` (tracker executes it), `/task-finish <id> FAIL "<reason>"`, `/task-retry`, plus `/security-scan` (optional static scan — see below). Manual: `node .opencode/scripts/track.mts …`; env overrides: `DEVELOPERCORE_TRACK_DB`, `DEVELOPERCORE_CMD_TIMEOUT`, `DEVELOPERCORE_MAX_ATTEMPTS`.
 
 ## Security scan (optional)
 
-The `security-monitor` skill and `/security-scan` command look for common dangerous patterns in code (zero dependencies, Node only): string-built SQL queries (SQLi), `eval`/`new Function`, hardcoded secret-looking strings, interpolation inside `exec*`, `innerHTML`/`dangerouslySetInnerHTML` (XSS), weak hashes (md5/sha1). Usable as a tracker gate (`--command "node .opencode/scripts/security-check.mjs src"` → exit 0 required for PASS). Honest limit: coarse pattern filter — no taint analysis, no dependency audit (run `npm audit` separately), no secrets-history scanning. A clean scan does not mean "secure".
+The `security-monitor` skill and `/security-scan` command look for common dangerous patterns in code (zero dependencies, Node only): string-built SQL queries (SQLi), `eval`/`new Function`, hardcoded secret-looking strings, interpolation inside `exec*`, `innerHTML`/`dangerouslySetInnerHTML` (XSS), weak hashes (md5/sha1). Usable as a tracker gate (`--command "node .opencode/scripts/security-check.mts src"` → exit 0 required for PASS). Honest limit: coarse pattern filter — no taint analysis, no dependency audit (run `npm audit` separately), no secrets-history scanning. A clean scan does not mean "secure".
 
 ## Resume behavior
 
@@ -307,7 +307,7 @@ Validated 2026-12-17 on a real mini project (Users API: Express 5 + `node:sqlite
 
 ## Live agent test (real OpenCode session)
 
-On 2026-12-17 the DeveloperCore agent ran the full flow in a **real OpenCode session** (`opencode run --agent DeveloperCore`) — not a simulation: it read AGENTS.md + docs, picked TASK-1 from tasks/TODO.md, opened both tracker records itself with correct `track.mjs` syntax (`--command` locked at assign time), wrote an Express 5 ESM app + real supertest integration test (no mocks), recorded `finish 1 implemented` → `finish 2 PASS` (the tracker executed the command itself, exit 0, Backend auto-propagated), and generated TODO/STATUS/VERIFICATION/DONE from the bundled templates. Model: `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (the model configured that day; bundled defaults have been OpenCode free models since 0.1.0). Note: the agent implemented the work itself instead of delegating to subagents. The orchestrator policy was tightened after this observation: the orchestrator can **never write or edit code** — enforced both in its instructions (orchestration-only policy) and its permissions (shell catch-all deny with a narrow allow list; `.opencode/**` edit denied). Every implementation is delegated to the matching specialist and the orchestrator waits for the report. `subagent` allow rules for all 6 specialists were verified by static audit against the OpenCode V2 docs.
+On 2026-12-17 the DeveloperCore agent ran the full flow in a **real OpenCode session** (`opencode run --agent DeveloperCore`) — not a simulation: it read AGENTS.md + docs, picked TASK-1 from tasks/TODO.md, opened both tracker records itself with correct `track.mts` syntax (`--command` locked at assign time), wrote an Express 5 ESM app + real supertest integration test (no mocks), recorded `finish 1 implemented` → `finish 2 PASS` (the tracker executed the command itself, exit 0, Backend auto-propagated), and generated TODO/STATUS/VERIFICATION/DONE from the bundled templates. Model: `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (the model configured that day; bundled defaults have been OpenCode free models since 0.1.0). Note: the agent implemented the work itself instead of delegating to subagents. The orchestrator policy was tightened after this observation: the orchestrator can **never write or edit code** — enforced both in its instructions (orchestration-only policy) and its permissions (shell catch-all deny with a narrow allow list; `.opencode/**` edit denied). Every implementation is delegated to the matching specialist and the orchestrator waits for the report. `subagent` allow rules for all 6 specialists were verified by static audit against the OpenCode V2 docs.
 
 ## Sample session (real output)
 
@@ -315,19 +315,19 @@ The full flow of one task — outputs below are from real test records (Users AP
 
 ```bash
 # 1. Orchestrator: specialist + Tester records; the verification command is locked at assign time
-$ node .opencode/scripts/track.mjs assign "TASK-1" Backend "implement Users API" --command "npm --prefix apps/backend test"
+$ node .opencode/scripts/track.mts assign "TASK-1" Backend "implement Users API" --command "npm --prefix apps/backend test"
 assigned: #1 Backend | TASK-1 | attempt 1
-$ node .opencode/scripts/track.mjs assign "TASK-1" Tester "verify TASK-1" --command "npm --prefix apps/backend test"
+$ node .opencode/scripts/track.mts assign "TASK-1" Tester "verify TASK-1" --command "npm --prefix apps/backend test"
 assigned: #2 Tester | TASK-1 | attempt 1
 
 # 2. Specialist finishes — cannot claim PASS, only 'implemented'
-$ node .opencode/scripts/track.mjs finish 1 implemented "Express 5 app; validation; error shape"
+$ node .opencode/scripts/track.mts finish 1 implemented "Express 5 app; validation; error shape"
 finished: #1 -> implemented (awaiting Tester verification)
 
 # 3. Tester records the result — the tracker runs the command ITSELF
-$ node .opencode/scripts/track.mjs finish 2 PASS "true"        # ad-hoc command rejected
+$ node .opencode/scripts/track.mts finish 2 PASS "true"        # ad-hoc command rejected
 ERROR: command mismatch. Recorded at assign time: 'npm --prefix apps/backend test'
-$ node .opencode/scripts/track.mjs finish 2 PASS
+$ node .opencode/scripts/track.mts finish 2 PASS
 finished: #2 -> PASS (exit=0)
   linked: #1 (Backend) -> PASS          # specialist record auto-propagates
 ```
@@ -338,6 +338,6 @@ If the command failed (exit ≠ 0) the tracker would record FAIL automatically w
 
 - Windows scripts: syntax-checked only, never run on real Windows
 - TokenEconomizer's OpenCode support is upstream-experimental
-- `track.mjs` needs Node >= 22.5 (`node:sqlite`) — always present alongside OpenCode
+- `track.mts` needs Node >= 22.5 (`node:sqlite`) — always present alongside OpenCode
 - Default models are OpenCode's free `opencode/*` models (`nemotron-3.5-super-vl-free` for orchestrator+Tester, `deepseek-v4.1-flash-free` for specialists) — a free starting point; for critical work pick the strongest available models via `/install`
 - All validation happened on one machine/session; independent-user experience is limited

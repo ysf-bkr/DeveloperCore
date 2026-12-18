@@ -6,4 +6,4 @@ Run the DeveloperCore security pattern scan and present the findings to the user
 
 Run the command below. If it exits 0, say "no findings" in one line. If it finds issues, list them and remind the user this is a coarse pattern scan, not a guarantee — real review needs the Security specialist:
 
-!`node .opencode/scripts/security-check.mjs ${1:-.} 2>&1 || true`
+!`node .opencode/scripts/security-check.mts ${1:-.} 2>&1 || true`
