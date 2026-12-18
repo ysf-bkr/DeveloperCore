@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Orchestrator discipline (delegation-only)
+
+- `agents/developercore.md`: new binding **orchestration-only policy** — the orchestrator never writes/edits source code, tests, or config; every implementation is dispatched to the matching specialist via `subagent` and the orchestrator waits for the report (previously both paths were permitted, and the live test showed the agent implementing the work itself). After a failed attempt the orchestrator opens a `retry`; it never takes over the work.
+- Orchestrator permissions hardened: shell is now **catch-all deny first** with a narrow allow list (tracker, security scan, read-only git, installer/model tooling for `/install`) — no build/test-runner/arbitrary file-writing access. Edit denied on `.opencode/**`: the tracker, agent definitions, templates, and commands are read-only for every agent, closing the observed "orchestrator edits `track.mjs`" hole.
+- Specialists (Backend/Frontend/Database/Mobile/Security): edit denied on `.opencode/**` and `track.mjs` shell access denied — a specialist that could `assign` a Tester record with an arbitrary `--command` could forge its own PASS (same escalation path previously closed for the Tester).
+- README updated to document the delegation-only policy and the read-only orchestration machinery.
+- Project boundary check: before any analysis the orchestrator verifies the cwd is a real project; from a home/temp directory it stops and asks the user instead of treating installed tooling (e.g. `~/TokenEconomizer`) as a project.
+- First-round compliance gate: if implementation/test work starts without the two `track.mjs assign` records, the orchestrator stops and reports the policy failure instead of continuing silently.
+- Orchestrator shell hardened further: the broad `bash *` / `python3 *` / `curl *` / `powershell *` allows were replaced with narrow, documented installer commands — arbitrary file writes via shell are no longer available even during normal sessions.
+- `check-consistency.mjs` now guards all of the above (project boundary, compliance gate, no broad shell allows, tracker/edit denials across all agents).
+- Repo-root `opencode.json` now uses a relative `instructions` path (portable across machines).
+- Installers now back up existing agent files before replacement (`install.py`, `install.sh`, `install.ps1`; `install.bat` delegates to them) — custom model lines and local edits are recoverable under `.opencode/.backups/<timestamp>/agents/` instead of being silently overwritten. `verify.sh` checks this dynamically; `check-consistency.mjs` guards all three installers.
+- All installers now warn (never block) when the target directory is the home/temp folder or has no project markers — prevents silent installs into the wrong root while still allowing a brand-new empty project.
+- Slash-command templates no longer say "Python command" (the tracker is Node-based since 0.1.0).
+
 ## 0.1.0 — 2026-12-18
 
 First public release: multi-agent, evidence-driven orchestration for OpenCode.
@@ -25,6 +42,10 @@ First public release: multi-agent, evidence-driven orchestration for OpenCode.
 - Specialist implementation notes are preserved on propagation (`original note | via Tester #id`)
 - An already-FAIL record cannot be re-FAILed without `retry` — failure reasons are never overwritten
 - Stable task ids (`TASK-N`) mandated as the tracker `task_ref` (attempt counting and propagation key on it)
+- Phase-1 parallel tracking: `assign` is an atomic claim (`BEGIN IMMEDIATE`, WAL + busy_timeout) keyed by `(task_ref, agent)` — no double assignment; `heartbeat` refreshes leases; `--depends-on` blocks unmet prerequisites; `--files` refuses a second live task on the same target file; `next` lists ready assignments; every event records an `actor`. Existing DBs are migrated in place. Parallel **execution** (several specialists at once) is enabled only for isolated tasks.
+- 40-check verification suite now includes concurrent-assign, owner/actor, lease, dependency and `next` gates (6 new dynamic checks).
+- Live two-task trial in a sandbox project (free `opencode/*` models): two parallel DeveloperCore rounds with disjoint files (`apps/a.js`, `apps/b.js`) both delegated to Backend subagents, both verified by Tester subagents, all four tracker records PASS with exit=0 evidence, zero file conflicts and zero `.opencode/**` edits. Based on that evidence, `developercore.md` gained a **Parallel rounds** section: 2–3 ready tasks per round, all records opened before dispatch, all specialists/Testers launched in parallel batches, evidence handled per task; overlapping files or shared test state force sequential rounds.
+- Second live trial (single session, real models): one DeveloperCore round completed TASK-3 + TASK-4 in parallel — four records opened before dispatch (`--files` ownership), both Backend specialists and both Testers launched in parallel batches, all 8 tracker records PASS with exit=0 evidence (8/8 and 7/7 tests), zero file conflicts, orchestrator wrote no code.
 - Installer consistency: canonical `/install` command text shared by all three installers; backup-before-replace in every installer (under `.opencode/.backups/`, outside discovery paths); provider merge semantics aligned (project config wins); PowerShell reads/writes files via .NET UTF-8 (no ANSI corruption, JSON written **without BOM**); `install.bat` prefers the `py` launcher over the Microsoft Store `python` stub
 - `security-check.mjs`: prose files (`.md`, `.txt`) skipped to avoid documentation false positives; per-line opt-out via `security-check:ignore`
 - Missing `LICENSE.txt` files added for `theme-factory`, `webapp-testing` (Apache-2.0) and `react-native-best-practices` (MIT)

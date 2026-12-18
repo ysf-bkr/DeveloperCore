@@ -75,8 +75,15 @@ try {
     }
     if (-not (Test-Path "$Bundle\agents\developercore.md")) { throw "ERROR: no agents/developercore.md" }
 
+    $markers = @("AGENTS.md","docs","apps","package.json","go.mod","Cargo.toml","requirements.txt","pyproject.toml","pom.xml","build.gradle","Gemfile")
+    $hasMarker = $false
+    foreach ($m in $markers) { if (Test-Path (Join-Path $ProjectDir $m)) { $hasMarker = $true; break } }
+    if ($ProjectDir -eq $HOME -or -not $hasMarker) {
+        Write-Host "  WARNING: target $ProjectDir has no project markers (or is the home directory); continue only if this is intentional."
+    }
+
     $OC = "$ProjectDir\.opencode"
-    New-Item -ItemType Directory -Force -Path "$OC\agents","$OC\skills","$OC\instructions","$OC\templates","$OC\commands","$OC\scripts" | Out-Null
+    New-Item -ItemType Directory -Force -Path "$OC\skills","$OC\instructions","$OC\templates","$OC\commands","$OC\scripts" | Out-Null
 
     $BackupRoot = "$OC\.backups"
     $Ts = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -92,6 +99,8 @@ try {
         Write-Host "  backed up: $leaf -> .backups\$Ts\$leaf"
     }
 
+    Backup-Dir "$OC\agents"
+    New-Item -ItemType Directory -Force -Path "$OC\agents" | Out-Null
     Copy-Item "$Bundle\agents\*.md" "$OC\agents\" -Force
     foreach ($s in (Get-ChildItem "$Bundle\skills" -Directory)) {
         $dst = "$OC\skills\$($s.Name)"

@@ -140,5 +140,29 @@ for (const [name, src] of [["install.py", pySrc], ["install.sh", shSrc], ["insta
   missingLegacy.length === 0 ? ok(`${name} lists all legacy agents`) : bad(`${name} missing legacy entries: ${missingLegacy.join(", ")}`);
 }
 
+console.log(`\n== consistency: orchestration discipline ==`);
+const dc = read("agents/developercore.md");
+const allAgentFiles = ["developercore", ...SPECIALISTS.map((a) => a.toLowerCase()), "tester"];
+const guards = [
+  ["project boundary check present", dc.includes("Project boundary check (FIRST")],
+  ["first-round compliance check present", dc.includes("First-round compliance check")],
+  ["no broad bash shell allow", !dc.includes('resource: "bash *"')],
+  ["no broad python3 shell allow", !dc.includes('resource: "python3 *"')],
+  ["no broad curl shell allow", !dc.includes('resource: "curl *"')],
+  ["specialists cannot call the tracker", SPECIALISTS.every((a) => read(`agents/${a.toLowerCase()}.md`).includes('resource: "node .opencode/scripts/track.mjs*"'))],
+  [".opencode/** edit denied for all 7 agents", allAgentFiles.every((f) => read(`agents/${f}.md`).includes('resource: ".opencode/**"'))],
+  ["agent backup in install.py", pySrc.includes('replace_dir(bundle / "agents"')],
+  ["agent backup in install.sh", shSrc.includes('backup_dir "$OC/agents"')],
+  ["agent backup in install.ps1", ps1Src.includes('Backup-Dir "$OC\\agents"')],
+  ["wrong-directory warning in all installers", pySrc.includes("warn_if_not_project") && shSrc.includes("no project markers") && ps1Src.includes("no project markers")],
+  ["WAL + busy timeout for concurrent writers", trackSrc.includes("PRAGMA journal_mode=WAL") && trackSrc.includes("PRAGMA busy_timeout")],
+  ["atomic claim in assign", trackSrc.includes("BEGIN IMMEDIATE") && trackSrc.includes("activeClaim")],
+  ["actor recorded in events", trackSrc.includes("actor TEXT NOT NULL DEFAULT ''") && trackSrc.includes("DEVELOPERCORE_ACTOR")],
+  ["dependencies, next, heartbeat supported", trackSrc.includes("--depends-on") && trackSrc.includes("function cmdNext") && trackSrc.includes("function cmdHeartbeat")],
+  ["file ownership conflict guard", trackSrc.includes("--files") && trackSrc.includes("file ownership conflict")],
+  ["parallel rounds policy present", dc.includes("## Parallel rounds") && dc.includes("Cap the round at 2–3 tasks")],
+];
+for (const [label, condition] of guards) condition ? ok(label) : bad(label);
+
 console.log(`\nCONSISTENCY RESULT: ${pass} ok, ${fail} fail`);
 process.exit(fail === 0 ? 0 : 1);

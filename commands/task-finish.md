@@ -9,6 +9,6 @@ Arguments:
 - $2 = PASS | FAIL | implemented
 - $3 = for PASS: optional — must exactly match the command recorded at assign time (the tracker runs that command); for FAIL: the failure reason; for implemented: a short note
 
-Rules enforced by the tracker: PASS only on Tester assignments; the verification command comes from the assign-time record (an ad-hoc command like `true` is rejected as a mismatch); the tracker runs the command itself and requires exit code 0; FAIL requires a reason; specialists end in `implemented`. Run the command below and give the user only the short confirmation/error (do not show the Python command):
+Rules enforced by the tracker: PASS only on Tester assignments; the verification command comes from the assign-time record (an ad-hoc command like `true` is rejected as a mismatch); the tracker runs the command itself and requires exit code 0; FAIL requires a reason; specialists end in `implemented`. Run the command below and give the user only the short confirmation/error (do not show the raw node command):
 
 !`node .opencode/scripts/track.mjs finish "$1" "$2" "$3" 2>&1 || true`

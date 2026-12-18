@@ -40,6 +40,11 @@ permissions:
   - action: edit
     resource: "tasks/VERIFICATION.md"
     effect: allow
+  # Explicit belt-and-suspenders: the tracker and agent definitions are
+  # read-only for every agent, including the Tester.
+  - action: edit
+    resource: ".opencode/**"
+    effect: deny
   # Shell: broad deny FIRST, specific allows AFTER. OpenCode resolves permissions
   # with "last match wins", so the catch-all deny must precede the exceptions —
   # otherwise it would be the last match and block every command (including the
@@ -171,4 +176,4 @@ By domain, also load as needed: `backend-dev-guidelines` (API/architecture test 
 8. If you find a bug, do **not** fix production code; report it to DeveloperCore in your FAIL report: which criterion, which command, which error, the suggested fix.
 9. Human rigor: name tests meaningfully, make assertions specific, read the logs, attach stack traces to the report, leave no unreviewed tests.
 
-Forbidden: changing production code, launching other agents, writing tests without acceptance criteria, passing without a command you ran yourself, giving the user direct summaries. Report to DeveloperCore.
+Forbidden: changing production code, editing anything under `.opencode/**` (the tracker and agent definitions are read-only), launching other agents, writing tests without acceptance criteria, passing without a command you ran yourself, giving the user direct summaries. Report to DeveloperCore.

@@ -37,6 +37,8 @@ Bir görev ancak Tester'ın komut çıktısı üretmesiyle "geçti" sayılır. �
 **Yapmaz:**
 - Test onayı olmadan hiçbir görevi "bitti" saymaz
 - Alt ajanlar birbirini çağıramaz (zincir tek yönlüdür: sadece DeveloperCore başlatır)
+- **Orkestratör asla kod yazmaz/düzenlemez** — her uygulama ilgili uzmana devredilir ve orkestratör raporu bekler; orkestratörün shell erişimi de buna göre daraltılmıştır (tracker, salt-okunur git, kurulum aracıları)
+- `.opencode/**` (ajan tanımları, `track.mjs`, şablonlar, komutlar) **tüm ajanlar için salt okunurdur** — hiçbir ajan kendi denetim mekanizmasını düzenleyemez; uzmanların ve Tester'ın `track.mjs` erişimi de kısıtlıdır (uzmanlar: hiç yok; Tester: yalnız `finish/show/list/summary`)
 - `tasks/` dizinini kurulumda kopyalamaz; projede ihtiyaç olunca kendisi oluşturur
 - Kanıtı olmayan "görünüşte tamam" durumunu asla `COMPLIANT` yazmaz (`NOT_REVIEWED` yazar)
 
@@ -111,6 +113,9 @@ Her alt-ajan ataması `.opencode/tasks.db`'ye yazılır: ajan, görev, durum, **
 - Uzman kayıtları `implemented` ile biter; Tester geçince **yalnızca `implemented` durumundaki** uzman kayıtları otomatik `PASS` alır ("via Tester #id" — uzmanın kendi uygulama notu korunur); hiç başlanmamış (`assigned`/`running`) kayıt asla PASS olmaz, orkestratöre açıkça bildirilir
 - `FAIL` somut neden ister; **FAIL edilmiş kayda `retry` açmadan yeniden FAIL yazılamaz** (eski başarısızlık nedeni asla ezilmez); her deneme ayrı kayıt; **(görev kimliği, ajan) başına en fazla 3 deneme** — sonra insana döner
 - Görev kimliği (`task_ref`) TODO maddesinin **stabil kimliğidir** (`TASK-N`) ve her atamada birebir aynı kullanılır — yeniden yazılırsa (paraphrase) deneme sayacı sıfırlanır
+- **Paralel güvenlik:** `assign` atomik bir claim'dir — aynı `(task_ref, agent)` için ikinci canlı atama reddedilir; uzun işlerde `heartbeat` ile lease yenilenir; `--depends-on` ön koşul görevi PASS olmadan açtırmaz; `--files` ile kaydedilen hedef dosyalar çakışırsa ikinci görev reddedilir; her geçişte **actor** (kullanıcı/oturum) kaydedilir. SQLite WAL modunda çalışır, böylece eşzamanlı oturumlar birbirini engellemez
+
+İleri seviye (elle): `node .opencode/scripts/track.mjs {init|assign|start|finish|retry|heartbeat|next|show|list|summary}` — DB yolu `DEVELOPERCORE_TRACK_DB`, komut zaman aşımı `DEVELOPERCORE_CMD_TIMEOUT`, deneme limiti `DEVELOPERCORE_MAX_ATTEMPTS`, lease süresi `DEVELOPERCORE_LEASE_SECONDS` (varsayılan 3600 sn), aktör `DEVELOPERCORE_ACTOR` / `--owner` ile değiştirilir. `next`, ön koşulları tamamlanmış hazır atamaları listeler. **Paralel turlar** (2–3 görev) yalnızca dosyalar ve doğrulama komutları birbirinden izole ise açılır; aksi halde görevler sırayla yürütülür.
 
 | Komut | İşlev |
 |---|---|
@@ -183,7 +188,7 @@ Aynı oturumda negatif yollar da doğrulandı: uzman kaydında PASS reddi, `true
 | Dosya üretimi | TODO (işaretli) + STATUS + VERIFICATION + DONE şablonlardan üretildi |
 | Model | `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (test günündeki model; 0.1.0'dan beri varsayılan `opencode/nemotron-3.5-super-vl-free`) |
 
-Not: Ajan bu görevde işi subagent'lara devretmek yerine kendisi yaptı (ikisi de izin verilen yollar); `subagent` allow kurallarının 6 uzman için de tanımlı olduğu statik denetimle doğrulandı.
+Not: Ajan bu görevde işi subagent'lara devretmek yerine kendisi yaptı. Bu gözlemden sonra orkestratör politikası sıkılaştırıldı: orkestratör artık **asla kod yazamaz/düzenleyemez** — hem talimatında (orchestration-only policy) hem izinlerinde (shell catch-all deny + dar allow listesi; `.opencode/**` düzenleme yasağı) zorunludur; her uygulama ilgili uzmana devredilir ve orkestratör raporu bekler. `subagent` allow kurallarının 6 uzman için de tanımlı olduğu statik denetimle doğrulandı.
 
 ## Örnek oturum (gerçek çıktı)
 
@@ -243,7 +248,7 @@ A task passes only when Tester produces command output. Claims are not accepted 
 
 **Does:** manage the project from `AGENTS.md` + `docs/`; dispatch tasks with a full context package (subagents start fresh); demand evidence (PASS without `--evidence` is rejected, FAIL without a reason is rejected); log every assignment, transition and evidence to SQLite; resume from where it stopped (from records if trustworthy, otherwise by **auditing docs against the code line by line**); link the TokenEconomizer plugin during install (`--no-tokeneconomizer` to skip).
 
-**Doesn't:** mark anything done without test sign-off; let subagents launch each other (single-direction chain); copy `tasks/` during install (created in-project); write `COMPLIANT` for "looks done" without evidence (`NOT_REVIEWED` instead).
+**Doesn't:** mark anything done without test sign-off; let subagents launch each other (single-direction chain); let the orchestrator write or edit code — every implementation is delegated to a specialist and the orchestrator waits for the report (its shell access is narrowed accordingly: tracker, read-only git, installer tooling); allow any agent to edit `.opencode/**` (agent definitions, `track.mjs`, templates, commands are read-only for every agent, and the specialists have no `track.mjs` access at all — the Tester only `finish/show/list/summary`); copy `tasks/` during install (created in-project); write `COMPLIANT` for "looks done" without evidence (`NOT_REVIEWED` instead).
 
 ## Agents
 
@@ -302,7 +307,7 @@ Validated 2026-12-17 on a real mini project (Users API: Express 5 + `node:sqlite
 
 ## Live agent test (real OpenCode session)
 
-On 2026-12-17 the DeveloperCore agent ran the full flow in a **real OpenCode session** (`opencode run --agent DeveloperCore`) — not a simulation: it read AGENTS.md + docs, picked TASK-1 from tasks/TODO.md, opened both tracker records itself with correct `track.mjs` syntax (`--command` locked at assign time), wrote an Express 5 ESM app + real supertest integration test (no mocks), recorded `finish 1 implemented` → `finish 2 PASS` (the tracker executed the command itself, exit 0, Backend auto-propagated), and generated TODO/STATUS/VERIFICATION/DONE from the bundled templates. Model: `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (the model configured that day; bundled defaults have been OpenCode free models since 0.1.0). Note: the agent implemented the work itself instead of delegating to subagents (both are permitted paths); `subagent` allow rules for all 6 specialists were verified by static audit against the OpenCode V2 docs.
+On 2026-12-17 the DeveloperCore agent ran the full flow in a **real OpenCode session** (`opencode run --agent DeveloperCore`) — not a simulation: it read AGENTS.md + docs, picked TASK-1 from tasks/TODO.md, opened both tracker records itself with correct `track.mjs` syntax (`--command` locked at assign time), wrote an Express 5 ESM app + real supertest integration test (no mocks), recorded `finish 1 implemented` → `finish 2 PASS` (the tracker executed the command itself, exit 0, Backend auto-propagated), and generated TODO/STATUS/VERIFICATION/DONE from the bundled templates. Model: `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b` (the model configured that day; bundled defaults have been OpenCode free models since 0.1.0). Note: the agent implemented the work itself instead of delegating to subagents. The orchestrator policy was tightened after this observation: the orchestrator can **never write or edit code** — enforced both in its instructions (orchestration-only policy) and its permissions (shell catch-all deny with a narrow allow list; `.opencode/**` edit denied). Every implementation is delegated to the matching specialist and the orchestrator waits for the report. `subagent` allow rules for all 6 specialists were verified by static audit against the OpenCode V2 docs.
 
 ## Sample session (real output)
 

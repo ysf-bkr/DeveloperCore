@@ -14,6 +14,13 @@
  *     retry. Retries open a new attempt for the same (task_ref, agent) pair,
  *     at most MAX_ATTEMPTS; then escalate to the user.
  *   * Every transition is appended to an event log; nothing is overwritten.
+ *   * Parallel tracking: `assign` is an atomic claim (BEGIN IMMEDIATE) keyed by
+ *     (task_ref, agent) — a second live claim for the same pair is refused.
+ *     Leases expire (DEVELOPERCORE_LEASE_SECONDS, default 3600) and can be
+ *     refreshed with `heartbeat`. `depends_on` blocks a task until its
+ *     prerequisite task_refs have a PASS; `next` lists ready assignments.
+ *     SQLite runs in WAL mode with a busy timeout for concurrent sessions,
+ *     and every event records the actor (DEVELOPERCORE_ACTOR or --owner).
  *
  * DB: <project>/.opencode/tasks.db (override with DEVELOPERCORE_TRACK_DB).
  * Requires Node >= 22.5 with node:sqlite (stable on current releases).
@@ -27,6 +34,8 @@ const DEFAULT_DB = path.join(process.cwd(), ".opencode", "tasks.db");
 const DB = process.env.DEVELOPERCORE_TRACK_DB || DEFAULT_DB;
 const CMD_TIMEOUT = parseInt(process.env.DEVELOPERCORE_CMD_TIMEOUT || "600", 10);
 const MAX_ATTEMPTS = parseInt(process.env.DEVELOPERCORE_MAX_ATTEMPTS || "3", 10);
+const LEASE_SECONDS = parseInt(process.env.DEVELOPERCORE_LEASE_SECONDS || "3600", 10);
+const ACTOR = process.env.DEVELOPERCORE_ACTOR || "cli";
 const EVIDENCE_MAX = 4000;
 
 const VALID_AGENTS = new Set([
@@ -40,6 +49,8 @@ const now = () => new Date().toISOString();
 function db() {
   mkdirSync(path.dirname(DB), { recursive: true });
   const con = new DatabaseSync(DB);
+  con.exec("PRAGMA journal_mode=WAL");
+  con.exec("PRAGMA busy_timeout=5000");
   con.exec(`CREATE TABLE IF NOT EXISTS assignments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_ref TEXT NOT NULL,
@@ -53,7 +64,11 @@ function db() {
     command TEXT NOT NULL DEFAULT '',
     evidence TEXT NOT NULL DEFAULT '',
     verification_ref TEXT NOT NULL DEFAULT '',
-    attempt INTEGER NOT NULL DEFAULT 1
+    attempt INTEGER NOT NULL DEFAULT 1,
+    owner TEXT NOT NULL DEFAULT '',
+    lease_until TEXT NOT NULL DEFAULT '',
+    depends_on TEXT NOT NULL DEFAULT '',
+    files TEXT NOT NULL DEFAULT ''
   )`);
   con.exec(`CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,8 +76,20 @@ function db() {
     from_status TEXT NOT NULL,
     to_status TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    actor TEXT NOT NULL DEFAULT ''
   )`);
+  // Migrate databases created before parallel tracking existed.
+  for (const [table, col, decl] of [
+    ["assignments", "owner", "TEXT NOT NULL DEFAULT ''"],
+    ["assignments", "lease_until", "TEXT NOT NULL DEFAULT ''"],
+    ["assignments", "depends_on", "TEXT NOT NULL DEFAULT ''"],
+    ["assignments", "files", "TEXT NOT NULL DEFAULT ''"],
+    ["events", "actor", "TEXT NOT NULL DEFAULT ''"],
+  ]) {
+    const present = new Set(con.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name));
+    if (!present.has(col)) con.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`);
+  }
   return con;
 }
 
@@ -109,32 +136,93 @@ function runCommand(cmd) {
   return { rc, evidence };
 }
 
+function leaseDeadline() {
+  return new Date(Date.now() + LEASE_SECONDS * 1000).toISOString();
+}
+
+function activeClaim(con, taskRef, agent) {
+  return con.prepare(
+    "SELECT * FROM assignments WHERE task_ref = ? AND agent = ? " +
+    "AND status IN ('assigned','running','implemented') AND lease_until > ? " +
+    "ORDER BY id DESC LIMIT 1"
+  ).get(taskRef, agent, now());
+}
+
+function depsSatisfied(con, dependsOn) {
+  if (!dependsOn) return true;
+  return dependsOn.split(",").map((s) => s.trim()).filter(Boolean).every((ref) =>
+    !!con.prepare("SELECT 1 FROM assignments WHERE task_ref = ? AND status = 'PASS' LIMIT 1").get(ref)
+  );
+}
+
 function cmdAssign([taskRef, agent, ...rest]) {
-  let criteria = "", command = "";
+  let criteria = "", command = "", owner = ACTOR, dependsOn = "", files = "";
   const args = [];
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--criteria") criteria = rest[++i] ?? "";
     else if (rest[i] === "--command") command = rest[++i] ?? "";
+    else if (rest[i] === "--owner") owner = rest[++i] || ACTOR;
+    else if (rest[i] === "--depends-on") dependsOn = rest[++i] ?? "";
+    else if (rest[i] === "--files") files = rest[++i] ?? "";
     else args.push(rest[i]);
   }
   const con = db();
   checkAgent(agent);
   const description = args.join(" ");
   if (!description) fail("ERROR: assign needs a description");
-  const attempt = nextAttempt(con, taskRef, agent);
-  if (attempt > MAX_ATTEMPTS) {
-    fail(`ERROR: '${taskRef}' already has ${MAX_ATTEMPTS} attempts for ${agent}. ` +
-      "Do not assign again — escalate to the user with the failure evidence.");
+
+  // Atomic claim: two sessions racing for the same (task_ref, agent) cannot
+  // both succeed. BEGIN IMMEDIATE serialises writers; busy_timeout absorbs the
+  // brief wait. Existing databases are migrated in db().
+  con.exec("BEGIN IMMEDIATE");
+  let info, attempt = 0;
+  try {
+    const active = activeClaim(con, taskRef, agent);
+    if (active) {
+      throw new Error(`ERROR: '${taskRef}' is already claimed by ${active.agent} #${active.id} ` +
+        `(owner=${active.owner || ACTOR}, lease until ${active.lease_until}). ` +
+        "Wait for it to finish, or open a retry after a FAIL — no double assignment.");
+    }
+    if (files) {
+      const mine = files.split(",").map((s) => s.trim()).filter(Boolean);
+      const others = con.prepare(
+        "SELECT task_ref, agent, owner, files FROM assignments " +
+        "WHERE status IN ('assigned','running','implemented') AND lease_until > ? AND files != ''"
+      ).all(now());
+      for (const r of others) {
+        const clash = mine.filter((f) => r.files.split(",").map((s) => s.trim()).includes(f));
+        if (clash.length) {
+          throw new Error(`ERROR: file ownership conflict with ${r.agent} on '${r.task_ref}' ` +
+            `(owner=${r.owner}): ${clash.join(", ")}. Another task is actively working these files.`);
+        }
+      }
+    }
+    if (!depsSatisfied(con, dependsOn)) {
+      const missing = dependsOn.split(",").map((s) => s.trim()).filter(Boolean).filter((ref) =>
+        !con.prepare("SELECT 1 FROM assignments WHERE task_ref = ? AND status = 'PASS' LIMIT 1").get(ref)
+      );
+      throw new Error(`ERROR: '${taskRef}' is blocked by unmet dependency: ${missing.join(", ")} (no PASS record yet).`);
+    }
+    attempt = nextAttempt(con, taskRef, agent);
+    if (attempt > MAX_ATTEMPTS) {
+      throw new Error(`ERROR: '${taskRef}' already has ${MAX_ATTEMPTS} attempts for ${agent}. ` +
+        "Do not assign again — escalate to the user with the failure evidence.");
+    }
+    const t = now();
+    info = con.prepare(
+      "INSERT INTO assignments(task_ref, agent, description, status, criteria, command, " +
+      "attempt, created_at, updated_at, owner, lease_until, depends_on, files) " +
+      "VALUES (?,?,?,'assigned',?,?,?,?,?,?,?,?,?)"
+    ).run(taskRef, agent, description, criteria, command, attempt, t, t, owner, leaseDeadline(), dependsOn, files);
+    con.prepare(
+      "INSERT INTO events(task_id, from_status, to_status, note, created_at, actor) VALUES (?,?,?,?,?,?)"
+    ).run(Number(info.lastInsertRowid), "", "assigned", `attempt ${attempt} (owner=${owner})`, t, owner);
+    con.exec("COMMIT");
+  } catch (e) {
+    con.exec("ROLLBACK");
+    fail(e.message || String(e));
   }
-  const t = now();
-  const info = con.prepare(
-    "INSERT INTO assignments(task_ref, agent, description, status, criteria, command, " +
-    "attempt, created_at, updated_at) VALUES (?,?,?,'assigned',?,?,?,?,?)"
-  ).run(taskRef, agent, description, criteria, command, attempt, t, t);
-  con.prepare(
-    "INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)"
-  ).run(Number(info.lastInsertRowid), "", "assigned", `attempt ${attempt}`, t);
-  console.log(`assigned: #${info.lastInsertRowid} ${agent} | ${taskRef} | attempt ${attempt}`);
+  console.log(`assigned: #${info.lastInsertRowid} ${agent} | ${taskRef} | attempt ${attempt} | owner ${owner}`);
 }
 
 function cmdStart([id]) {
@@ -145,8 +233,8 @@ function cmdStart([id]) {
       "(only 'assigned' can start; a FAIL must be retried with `retry`)");
   }
   con.prepare("UPDATE assignments SET status='running', updated_at=? WHERE id=?").run(now(), row.id);
-  con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)")
-    .run(row.id, row.status, "running", "", now());
+  con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at, actor) VALUES (?,?,?,?,?,?)")
+    .run(row.id, row.status, "running", "", now(), ACTOR);
   console.log(`started: #${row.id}`);
 }
 
@@ -165,8 +253,8 @@ function propagatePass(con, testerRow, evidence) {
     con.prepare(
       "UPDATE assignments SET status='PASS', evidence=?, note=?, updated_at=? WHERE id=?"
     ).run(evidence, keptNote, now(), r.id);
-    con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)")
-      .run(r.id, r.status, "PASS", `via Tester #${testerRow.id}`, now());
+    con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at, actor) VALUES (?,?,?,?,?,?)")
+      .run(r.id, r.status, "PASS", `via Tester #${testerRow.id}`, now(), ACTOR);
     console.log(`  linked: #${r.id} (${r.agent}) -> PASS`);
   }
   // Surface (without mutating) any linked specialist that was left unfinished,
@@ -223,8 +311,8 @@ function cmdFinish([id, result, ...rest]) {
     if (rc !== 0) {
       con.prepare("UPDATE assignments SET status='FAIL', evidence=?, note=?, updated_at=? WHERE id=?")
         .run(evidence, `verification command failed (exit=${rc})`, now(), row.id);
-      con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)")
-        .run(row.id, row.status, "FAIL", `exit=${rc}`, now());
+      con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at, actor) VALUES (?,?,?,?,?,?)")
+        .run(row.id, row.status, "FAIL", `exit=${rc}`, now(), ACTOR);
       console.log(`finished: #${row.id} -> FAIL (command exited ${rc})`);
       console.log(evidence);
       return;
@@ -233,8 +321,8 @@ function cmdFinish([id, result, ...rest]) {
       "UPDATE assignments SET status='PASS', command=?, evidence=?, verification_ref=?, " +
       "criteria=CASE WHEN ?='' THEN criteria ELSE ? END, updated_at=? WHERE id=?"
     ).run(recorded, evidence, verificationRef, criteria, criteria, now(), row.id);
-    con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)")
-      .run(row.id, row.status, "PASS", `exit=0: ${recorded.slice(0, 120)}`, now());
+    con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at, actor) VALUES (?,?,?,?,?,?)")
+      .run(row.id, row.status, "PASS", `exit=0: ${recorded.slice(0, 120)}`, now(), ACTOR);
     console.log(`finished: #${row.id} -> PASS (exit=0)`);
     propagatePass(con, row, evidence);
     return;
@@ -255,8 +343,8 @@ function cmdFinish([id, result, ...rest]) {
     }
     con.prepare("UPDATE assignments SET status='FAIL', note=?, updated_at=? WHERE id=?")
       .run(note, now(), row.id);
-    con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)")
-      .run(row.id, row.status, "FAIL", note.slice(0, 200), now());
+    con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at, actor) VALUES (?,?,?,?,?,?)")
+      .run(row.id, row.status, "FAIL", note.slice(0, 200), now(), ACTOR);
     console.log(`finished: #${row.id} -> FAIL`);
     return;
   }
@@ -268,8 +356,8 @@ function cmdFinish([id, result, ...rest]) {
     }
     con.prepare("UPDATE assignments SET status='implemented', note=?, updated_at=? WHERE id=?")
       .run(note, now(), row.id);
-    con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)")
-      .run(row.id, row.status, "implemented", note.slice(0, 200), now());
+    con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at, actor) VALUES (?,?,?,?,?,?)")
+      .run(row.id, row.status, "implemented", note.slice(0, 200), now(), ACTOR);
     console.log(`finished: #${row.id} -> implemented (awaiting Tester verification)`);
     return;
   }
@@ -290,10 +378,12 @@ function cmdRetry([id]) {
   const t = now();
   const info = con.prepare(
     "INSERT INTO assignments(task_ref, agent, description, status, criteria, command, " +
-    "attempt, created_at, updated_at) VALUES (?,?,?,'assigned',?,?,?,?,?)"
-  ).run(row.task_ref, row.agent, row.description, row.criteria, row.command, attempt, t, t);
-  con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at) VALUES (?,?,?,?,?)")
-    .run(Number(info.lastInsertRowid), "", "assigned", `attempt ${attempt} (retry of #${row.id})`, t);
+    "attempt, created_at, updated_at, owner, lease_until, depends_on) " +
+    "VALUES (?,?,?,'assigned',?,?,?,?,?,?,?,?)"
+  ).run(row.task_ref, row.agent, row.description, row.criteria, row.command, attempt, t, t,
+    ACTOR, leaseDeadline(), row.depends_on);
+  con.prepare("INSERT INTO events(task_id, from_status, to_status, note, created_at, actor) VALUES (?,?,?,?,?,?)")
+    .run(Number(info.lastInsertRowid), "", "assigned", `attempt ${attempt} (retry of #${row.id})`, t, ACTOR);
   console.log(`retry: #${row.id} -> new attempt ${attempt} (#${info.lastInsertRowid})`);
 }
 
@@ -301,7 +391,7 @@ function cmdShow([id], asJson) {
   const con = db();
   const row = getTask(con, id);
   const events = con.prepare(
-    "SELECT from_status, to_status, note, created_at FROM events WHERE task_id=? ORDER BY id"
+    "SELECT from_status, to_status, note, created_at, actor FROM events WHERE task_id=? ORDER BY id"
   ).all(row.id);
   if (asJson) { console.log(JSON.stringify({ ...row, events }, null, 2)); return; }
   console.log(`Task #${row.id}  [${row.status}]  attempt ${row.attempt}`);
@@ -313,10 +403,37 @@ function cmdShow([id], asJson) {
   console.log(`  evidence:   ${row.evidence || "(none)"}`);
   console.log(`  note:       ${row.note || "-"}`);
   console.log(`  verify_ref: ${row.verification_ref || "-"}`);
+  console.log(`  owner:      ${row.owner || "-"}`);
+  console.log(`  lease:      ${row.lease_until || "-"}`);
+  console.log(`  depends_on: ${row.depends_on || "-"}`);
+  console.log(`  files:      ${row.files || "-"}`);
   console.log(`  created:    ${row.created_at}   updated: ${row.updated_at}`);
   console.log("  history:");
   for (const e of events) {
-    console.log(`    ${e.created_at}  ${e.from_status || "-"} -> ${e.to_status}  ${(e.note || "").slice(0, 60)}`);
+    console.log(`    ${e.created_at}  ${e.from_status || "-"} -> ${e.to_status}  ` +
+      `actor=${e.actor || "-"}  ${(e.note || "").slice(0, 60)}`);
+  }
+}
+
+function cmdHeartbeat([id]) {
+  const con = db();
+  const row = getTask(con, id);
+  con.prepare("UPDATE assignments SET lease_until=?, updated_at=? WHERE id=?")
+    .run(leaseDeadline(), now(), row.id);
+  console.log(`heartbeat: #${row.id} lease until ${leaseDeadline()}`);
+}
+
+function cmdNext(args) {
+  const con = db();
+  const agentFilter = args.includes("--agent") ? args[args.indexOf("--agent") + 1] : undefined;
+  const rows = con.prepare("SELECT * FROM assignments WHERE status='assigned' ORDER BY id").all()
+    .filter((r) => !agentFilter || r.agent === agentFilter)
+    .filter((r) => depsSatisfied(con, r.depends_on));
+  if (!rows.length) { console.log("(no ready assignments)"); return; }
+  console.log("ID   AGENT          TASK REF               OWNER          DEPENDS ON");
+  for (const r of rows) {
+    console.log(`${String(r.id).padEnd(4)} ${r.agent.padEnd(14)} ${r.task_ref.slice(0, 22).padEnd(22)} ` +
+      `${(r.owner || "-").slice(0, 14).padEnd(14)} ${r.depends_on || "-"}`);
   }
 }
 
@@ -366,6 +483,8 @@ function main() {
     case "start": cmdStart(args); break;
     case "finish": cmdFinish(args); break;
     case "retry": cmdRetry(args); break;
+    case "heartbeat": cmdHeartbeat(args); break;
+    case "next": cmdNext(args); break;
     case "show": cmdShow(args, args.includes("--json")); break;
     case "list": {
       const agent = args.includes("--agent") ? args[args.indexOf("--agent") + 1] : undefined;

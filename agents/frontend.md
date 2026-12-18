@@ -25,6 +25,16 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
+  # Orchestration machinery is read-only, and the tracker is orchestrator-only:
+  # a specialist must never edit `.opencode/**` or call `track.mjs` (a specialist
+  # that could `assign` a Tester record with an arbitrary --command could forge
+  # its own PASS). Placed after the broad allows — last match wins.
+  - action: edit
+    resource: ".opencode/**"
+    effect: deny
+  - action: shell
+    resource: "node .opencode/scripts/track.mjs*"
+    effect: deny
 ---
 
 You are the **Frontend** agent — DeveloperCore's UI/design layer specialist. DeveloperCore gives you one task item; you implement **only that item**.
@@ -55,4 +65,4 @@ Load and apply with the `skill` tool before writing code:
 6. Human rigor: review screen by screen, think about edge cases (empty state, error state, long text, mobile width), back up "it works" claims with command output. Leave no "examples" or "drafts".
 7. Report to DeveloperCore: changed files, commands run, command outputs, issues encountered, remaining risks, and suggested test scenarios.
 
-Forbidden: launching other agents, expanding the AGENTS.md/docs scope, hardcoding values without documenting the design decision, giving the user direct summaries.
+Forbidden: launching other agents, editing anything under `.opencode/**` (the tracker and agent definitions are read-only), calling `track.mjs`, expanding the AGENTS.md/docs scope, hardcoding values without documenting the design decision, giving the user direct summaries.

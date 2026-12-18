@@ -293,6 +293,26 @@ def replace_dir(src: Path, dst: Path, backup_root: Path) -> None:
     shutil.copytree(src, dst)
 
 
+PROJECT_MARKERS = (
+    "AGENTS.md", "docs", "apps", "package.json", "go.mod", "Cargo.toml",
+    "requirements.txt", "pyproject.toml", "pom.xml", "build.gradle", "Gemfile",
+)
+
+
+def warn_if_not_project(project: Path) -> None:
+    """Warn (never block) when installing into a home/temp/unrecognizable dir."""
+    cwd = project.resolve()
+    home = Path.home().resolve()
+    reason = None
+    if cwd == home:
+        reason = "the home directory"
+    elif not any((project / m).exists() for m in PROJECT_MARKERS):
+        reason = "a directory with no project markers"
+    if reason:
+        print(f"  WARNING: target {project} is {reason}; DeveloperCore expects a project root. "
+              "Continue only if this is intentional (a brand-new empty project is fine).")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="DeveloperCore installer")
     parser.add_argument("--repo-url", help="GitHub (or git) repository URL to clone and install from")
@@ -339,15 +359,16 @@ def main() -> int:
         # Dynamically resolve models against THIS user's OpenCode list.
         chosen_models = resolve_models(bundle, chosen_models)
 
+        warn_if_not_project(PROJECT)
+
         oc = PROJECT / ".opencode"
-        (oc / "agents").mkdir(parents=True, exist_ok=True)
         (oc / "skills").mkdir(parents=True, exist_ok=True)
         (oc / "instructions").mkdir(parents=True, exist_ok=True)
 
-        for src in sorted((bundle / "agents").glob("*.md")):
-            shutil.copy2(src, oc / "agents" / src.name)
-
         backup_root = oc / ".backups"
+        # Replace the whole agents dir through replace_dir so existing agent
+        # files (including hand-edited model lines) are backed up first.
+        replace_dir(bundle / "agents", oc / "agents", backup_root)
         for src in sorted((bundle / "skills").iterdir()):
             if src.is_dir():
                 replace_dir(src, oc / "skills" / src.name, backup_root)

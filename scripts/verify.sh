@@ -48,6 +48,14 @@ if (!instr) { console.error("no skill-auto instruction"); process.exit(1); }
 if (String(instr).startsWith("/")) { console.error("absolute path: "+instr); process.exit(1); }
 if (!require("fs").existsSync(instr)) { console.error("missing file: "+instr); process.exit(1); }
 ' && ok "instructions: relative + resolves" || bad "instructions path"
+# A reinstall must back up existing agent files (e.g. hand-edited model lines).
+printf 'model: custom/model\n' > .opencode/agents/developercore.md
+python3 "$ROOT/install.py" --no-tokeneconomizer --source "$ROOT" >/dev/null 2>&1
+found=0
+for f in .opencode/.backups/*/agents/developercore.md; do
+  [ -f "$f" ] && grep -q "custom/model" "$f" && found=1
+done
+[ "$found" -eq 1 ] && ok "agent backup preserved custom model" || bad "agent backup missing custom model"
 cd "$ROOT"
 
 echo "== 3. Install (no-python fallback) =="
@@ -93,12 +101,15 @@ out="$(TRACK finish 7 PASS 2>/dev/null)"
 echo "$out" | grep -q "not propagated" && ok "out-of-order flow surfaced to orchestrator" || bad "out-of-order flow silent"
 TRACK show 6 | grep -q "\[assigned\]" && ok "unimplemented specialist NOT propagated" || bad "unimplemented specialist got PASS"
 
-# attempt limit: 3 per (task_ref, agent), then refusal with escalation message
+# attempt limit: 3 per (task_ref, agent) — a new attempt requires FAIL + retry
 TRACK assign "V-4" Backend "limit" >/dev/null
-TRACK assign "V-4" Backend "limit" >/dev/null
-TRACK assign "V-4" Backend "limit" >/dev/null
-TRACK assign "V-4" Backend "limit" 2>/dev/null; [ $? -ne 0 ] && ok "4th assign refused (attempt limit)" || bad "attempt limit bypassed"
-TRACK retry 8 2>/dev/null; [ $? -ne 0 ] && ok "retry of non-FAIL refused" || bad "retry of non-FAIL accepted"
+TRACK finish 8 FAIL --note "attempt 1 failed" >/dev/null
+TRACK retry 8 >/dev/null
+TRACK finish 9 FAIL --note "attempt 2 failed" >/dev/null
+TRACK retry 9 >/dev/null
+TRACK finish 10 FAIL --note "attempt 3 failed" >/dev/null
+TRACK retry 10 2>/dev/null; [ $? -ne 0 ] && ok "4th attempt refused (attempt limit)" || bad "attempt limit bypassed"
+TRACK retry 6 2>/dev/null; [ $? -ne 0 ] && ok "retry of non-FAIL refused" || bad "retry of non-FAIL accepted"
 
 echo "== 5. Security scan gates =="
 mkdir -p src
@@ -110,6 +121,33 @@ node .opencode/scripts/security-check.mjs src/bad.js >/dev/null 2>&1 \
   && bad "bad file should exit 1" || ok "bad file -> exit 1"
 TRACK assign "SEC-1" Tester "sec gate" --command "node .opencode/scripts/security-check.mjs src/bad.js" >/dev/null
 TRACK finish 11 PASS 2>/dev/null | grep -q "FAIL (command exited 1)" && ok "scan gate -> auto FAIL" || bad "scan gate"
+
+echo "== 4b. Parallel tracking gates =="
+# Two sessions racing for the same (task_ref, agent): exactly one claim wins.
+(TRACK assign "V-PAR" Backend "race-a" --owner a >"$TMP/a.log" 2>&1; echo $? >"$TMP/a.rc") &
+(TRACK assign "V-PAR" Backend "race-b" --owner b >"$TMP/b.log" 2>&1; echo $? >"$TMP/b.rc") &
+wait
+a=$(cat "$TMP/a.rc"); b=$(cat "$TMP/b.rc")
+if { [ "$a" = 0 ] && [ "$b" != 0 ]; } || { [ "$b" = 0 ] && [ "$a" != 0 ]; }; then
+  ok "concurrent assign -> exactly one claim"
+else
+  bad "double claim accepted (or both refused)"
+fi
+win=$(grep -h "assigned:" "$TMP/a.log" "$TMP/b.log" | head -1 | sed -E 's/.*#([0-9]+).*/\1/')
+[ -n "$win" ] && TRACK show "$win" | grep -q "owner:" && ok "claim owner recorded" || bad "owner missing"
+TRACK show "$win" | grep -q "actor=" && ok "event actor recorded" || bad "actor missing"
+TRACK heartbeat "$win" 2>/dev/null | grep -q "heartbeat:" && ok "heartbeat refreshes lease" || bad "heartbeat failed"
+# Dependency gate: unmet prerequisite refuses the assignment.
+TRACK assign "V-DEP-BLOCK" Tester "blocked" --depends-on "V-NEVER" 2>/dev/null
+[ $? -ne 0 ] && ok "unmet dependency blocks assign" || bad "dependency ignored"
+TRACK assign "V-DEP-READY" Tester "ready" --depends-on "V-2" --owner tester-1 >/dev/null
+TRACK next | grep -q "V-DEP-READY" && ok "next lists ready assignment" || bad "next missing ready task"
+# File ownership: two live tasks cannot claim the same target file.
+TRACK assign "V-FILE-A" Backend "a" --owner a --files "src/a.js,src/shared.js" >/dev/null
+TRACK assign "V-FILE-B" Backend "b" --owner b --files "src/b.js,src/shared.js" 2>&1 \
+  | grep -q "file ownership conflict" && ok "file conflict refused" || bad "file conflict allowed"
+TRACK assign "V-FILE-C" Backend "c" --owner c --files "src/c.js" >/dev/null \
+  && ok "disjoint files allowed" || bad "disjoint files refused"
 cd "$ROOT"
 
 echo "== 6. Cross-file consistency =="

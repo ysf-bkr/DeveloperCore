@@ -29,6 +29,17 @@ fi
 # ---- Python'suz fallback -------------------------------------------------
 echo "Python not found — using shell fallback (Node.js required for JSON merge)"
 
+# Warn (never block) when installing outside a recognizable project root.
+case "$PROJECT_DIR" in
+  "$HOME"|/tmp/*|/private/tmp/*|/private/var/folders/*/T/*)
+    echo "  WARNING: target $PROJECT_DIR is a home/temp directory; DeveloperCore expects a project root. Continue only if intentional." ;;
+esac
+marker=0
+for m in AGENTS.md docs apps package.json go.mod Cargo.toml requirements.txt pyproject.toml pom.xml build.gradle Gemfile; do
+  [ -e "$PROJECT_DIR/$m" ] && { marker=1; break; }
+done
+[ "$marker" -eq 0 ] && echo "  WARNING: no project markers in $PROJECT_DIR; continue only if this is a brand-new empty project."
+
 if ! command -v node >/dev/null 2>&1; then
   echo "ERROR: neither Python nor node is installed. Install Python 3 or Node.js." >&2
   exit 1
@@ -94,7 +105,7 @@ done
 [ -f "$BUNDLE/agents/developercore.md" ] || { echo "ERROR: no agents/developercore.md" >&2; exit 1; }
 
 OC="$PROJECT_DIR/.opencode"
-mkdir -p "$OC/agents" "$OC/skills" "$OC/instructions" "$OC/templates" "$OC/commands" "$OC/scripts"
+mkdir -p "$OC/skills" "$OC/instructions" "$OC/templates" "$OC/commands" "$OC/scripts"
 TS="$(date +%Y%m%d-%H%M%S)"
 # Same safety net as install.py's replace_dir: never destroy existing content
 # without a timestamped backup. Backups live under .opencode/.backups/ so they
@@ -106,6 +117,8 @@ backup_dir() {
   mv "$1" "$OC/.backups/$TS/$(basename "$1")" && echo "  backed up: $(basename "$1") -> .backups/$TS/$(basename "$1")"
 }
 
+backup_dir "$OC/agents"
+mkdir -p "$OC/agents"
 cp "$BUNDLE"/agents/*.md "$OC/agents/"
 for s in "$BUNDLE"/skills/*/; do
   [ -d "$s" ] || continue
