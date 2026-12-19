@@ -62,7 +62,7 @@ See `ROADMAP.md`. The open phases (v0.2 — Automatic Orchestration):
 - **Phase 6** — deeper security hardening and OpenCode version-compatibility tests.
 - **Phase 7** — multi-platform (Linux/Windows/macOS) install + verify coverage.
 
-Good first issues: extending `verify.sh` gates, improving `security-check.mjs` patterns, and
+Good first issues: extending `verify.sh` gates, improving `security-check.mts` patterns, and
 docs. Open an issue first for anything large.
 
 ## Reporting bugs / security

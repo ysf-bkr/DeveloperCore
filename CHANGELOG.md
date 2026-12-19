@@ -1,5 +1,9 @@
 # Changelog
 
+> Historical entries below use the file names valid **at the time of each change** (e.g.
+> `track.mjs`). The current scripts are TypeScript `.mts` — see the conversion entry in
+> Unreleased. Historical records are intentionally not rewritten.
+
 ## Unreleased
 
 ### Orchestrator discipline (delegation-only)

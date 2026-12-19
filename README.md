@@ -128,13 +128,13 @@ Her alt-ajan ataması `.opencode/tasks.db`'ye yazılır: ajan, görev, durum, **
 | `/task-retry 3` | FAIL göreve yeni deneme aç (eski kayıt korunur) |
 | `/security-scan` | Kodda temel tehlikeli pattern taraması (isteğe bağlı) |
 
-İleri seviye (elle): `node .opencode/scripts/track.mts {init|assign|start|finish|retry|show|list|summary}` — DB yolu `DEVELOPERCORE_TRACK_DB`, komut zaman aşımı `DEVELOPERCORE_CMD_TIMEOUT`, deneme limiti `DEVELOPERCORE_MAX_ATTEMPTS` ile değiştirilir.
+İleri seviye (elle): `node .opencode/scripts/track.mts {init|assign|start|finish|retry|heartbeat|next|show|list|summary|report}` — DB yolu `DEVELOPERCORE_TRACK_DB`, komut zaman aşımı `DEVELOPERCORE_CMD_TIMEOUT`, deneme limiti `DEVELOPERCORE_MAX_ATTEMPTS`, lease süresi `DEVELOPERCORE_LEASE_SECONDS` (varsayılan 3600 sn), aktör `DEVELOPERCORE_ACTOR` / `--owner` ile değiştirilir. `next` hazır atamaları listeler, `report` kanıt kapsamını özetler.
 
 ## Güvenlik taraması (isteğe bağlı)
 
 `security-monitor` skill'i ve `/security-scan` komutu, kodda temel tehlikeli pattern'leri arar (sıfır bağımlılık, sadece Node):
 
-- **Tarananlar:** string-build SQL sorguları (SQLi), `eval`/`new Function`, hardcoded secret görünümlü string'ler, `exec*` içinde interpolasyon, `innerHTML`/`dangerouslySetInnerHTML` (XSS), zayıf hash (md5/sha1)
+- **Tarananlar:** string-build SQL sorguları (SQLi), `eval`/`new Function`, hardcoded secret görünümlü string'ler, `exec*` içinde interpolasyon, `innerHTML`/`dangerouslySetInnerHTML` (XSS), zayıf hash (md5/sha1), güvensiz serileştirme (`pickle`/`unserialize`/`yaml.load`), güvenlik değeri için `Math.random()`
 - **Kullanım:** `/security-scan` veya `node .opencode/scripts/security-check.mts src apps`
 - **Tracker kapısı olabilir:** `assign ... --command "node .opencode/scripts/security-check.mts src"` → exit 0 şartı PASS için zorunlu
 - **Dürüst sınır:** pattern bazlı kaba bir filtredir; taint analizi, dependency audit (`npm audit` ayrı çalıştırın) ve secret-history taraması YOKTUR. Temiz sonuç "güvenli" demek değildir.
@@ -153,7 +153,7 @@ DeveloperCore/
 ├── agents/          # 7 ajan tanımı
 ├── skills/          # 15 skill (Node/TS/Go/Rust, React/Vue/Next/RN, security, test...)
 ├── commands/        # 7 slash komutu (/tasks, /task-*, /security-scan)
-├── scripts/         # track.mts + security-check.mts + verify.sh + check-consistency.mts
+├── scripts/         # track.mts + plan-check.mts + router.mts + scheduler.mts + security-check.mts + check-consistency.mts + verify.sh
 ├── instructions/    # skill-auto.md (otomatik skill eşleştirme)
 └── templates/       # AGENTS.md house rules + tasks/ dosya şablonları
 ```
