@@ -137,7 +137,7 @@ function db(): SqliteConnection {
     const present = new Set(
       (con.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name)
     );
-    if (!present.has(col)) con.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`);
+    if (!present.has(col)) con.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${decl}`); // security-check:ignore (SQLite exec with hardcoded migration identifiers, not shell)
   }
   return con;
 }

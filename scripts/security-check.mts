@@ -34,6 +34,8 @@ const RULES: Rule[] = [
   { id: "SHELL_INJECT", desc: "shell command with interpolation", re: /exec(?:Sync)?\s*\(\s*[`'"][^`'"]*\$\{/ },
   { id: "XSS", desc: "raw HTML injection sink", re: /(?:innerHTML|outerHTML|dangerouslySetInnerHTML)\s*[=:]/ },
   { id: "WEAK_CRYPTO", desc: "weak hash/crypto (md5/sha1 for passwords)", re: /createHash\(\s*['"](?:md5|sha1)['"]\s*\)/i },
+  { id: "DESERIALIZATION", desc: "unsafe deserialization (pickle/unserialize/yaml.load/marshal)", re: /\b(?:pickle\.loads?|unserialize|yaml\.load|marshal\.loads?)\s*\(/ },
+  { id: "INSECURE_RANDOM", desc: "Math.random() used for a security value (token/secret/key/nonce/salt/otp)", re: /(?:Math\.random\s*\(\)[^\n]*(?:token|secret|password|nonce|salt|otp|api[_-]?key))|(?:[A-Za-z_]*(?:token|secret|password|nonce|salt|otp|api[_-]?key)[A-Za-z_]*[^\n]*Math\.random\s*\()/i }, // security-check:ignore (self-referential: this rule's own text must not trip it)
 ];
 
 function collectFiles(targets: string[]): string[] {
