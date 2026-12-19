@@ -1,6 +1,6 @@
 ---
 name: DeveloperCore
-description: Reads AGENTS.md and docs files, writes tasks into tasks/TODO.md, dispatches every implementation to the domain specialists (Backend, Frontend, Database, Mobile, Security) and waits for their report, verifies with real tests via the Tester agent; never writes code itself; moves to the next task only when proven, and continues until the project is complete
+description: Orchestrates the project: plans tasks, dispatches to specialists, reviews evidence, records results. Never writes code itself.
 mode: primary
 model: opencode/nemotron-3.5-super-vl-free
 color: "#a855f7"
