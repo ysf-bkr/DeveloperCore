@@ -109,17 +109,22 @@ output*, not *the agent said it finished*. This is enforced in `track.mts` code.
 - Clean install produces 7 agents, all scripts/commands, and a working tracker.
 - GitHub language bar reports TypeScript (after `.gitattributes` took effect).
 
-### 9.2 Inferred assumptions — NOT runtime-tested `[I]`
+### 9.2 Inferred assumptions — runtime-tested in this audit round `[I → V]`
 
-- **I-1 Specialist scope:** `edit: "*"` in specialist frontmatter suggests a specialist *could*
-  edit outside its task; the prompt says it should not. No test exercised an actual out-of-scope edit.
-- **I-2 `finish` ownership:** reading `finish` suggests no owner check; access control lives in
-  agent permissions. A clean cross-agent finish test was not completed (an earlier attempt hit an
-  ID collision and instead validated that Tester records reject `implemented`).
-- **I-3 Evidence/secret:** evidence stores command output, so a secret printed by a command would
-  be persisted. No real secret was observed in evidence.
-- **I-4 Shell-injection:** commands are locked at assign time but not sanitized; no exploit test.
-- Candidate-agent overlap/cost scores in `AGENT-ROADMAP.md` are analysis, not measured facts.
+Three Priority-A tests were executed against live tracker state on 2026-12-19:
+
+| Test | Command / method | Result | Class now |
+| --- | --- | --- | --- |
+| **I-1 Specialist scope** | `/api/agent` live query on kentOS: Backend/Frontend report `edit:*=allow`, then `edit:.opencode/**=deny`, `edit:tasks/**=deny` | Confirmed: **no permission-level file-scope limit** for specialists; only prompt discipline. Tester has `edit:*=deny`. | `[V]` |
+| **I-2 `finish` ownership** | Throwaway DB: `assign TASK-OWN Backend --owner A`; then `DEVELOPERCORE_ACTOR=B track.mts finish 1 implemented "B'nin iddiasi"` | Confirmed: record became `implemented`, `owner: A` remained, note recorded B's claim. **No owner check in `finish`**; access control relies on agent permissions. | `[V]` |
+| **I-3 Evidence/secret** | SQLite scan of kentOS (24 records) + users-api-e2e (2 records) for `ghp_/gho_/sk-/Bearer <value>/api_key=/secret=` | 15 coarse matches in kentOS were **false positives** (`sk-` from `@kentos/server`, "password"/"token" from test output). Zero real secrets found. | `[V]` (no leak observed in current data; risk remains structural) |
+
+- **I-4 Shell-injection:** commands are locked at assign time but not sanitized; no exploit test. `[I]`
+- Candidate-agent overlap/cost scores in `AGENT-ROADMAP.md` are analysis, not measured facts. `[I]`
+
+**Interpretation:** I-1 and I-2 are confirmed design limitations, not bugs in the evidence chain —
+PASS still requires a Tester record with exit 0, so B's `implemented` claim cannot become a PASS
+without verification. No code change was made; these are now evidence-backed findings.
 
 ### 9.3 Not testable in this environment `[N]`
 
@@ -130,9 +135,10 @@ output*, not *the agent said it finished*. This is enforced in `track.mts` code.
 ## 10. Verdict
 
 The core invariant — **claims are not accepted; only command output counts** — is implemented in
-code and empirically verified. Everything in section 9.1 is evidence-backed. Everything in
-9.2 is a clearly labelled assumption that still needs a runtime test before any code change.
-Section 9.3 items are honest environment limits.
+code and empirically verified. Section 9.1 is evidence-backed. Section 9.2's three Priority-A
+assumptions (I-1, I-2, I-3) were runtime-tested and upgraded to `[V]`; they are confirmed design
+limitations that do not weaken the invariant. The remaining `[I]` items (I-4, candidate scores)
+and section 9.3 are honest limits. No code was changed as a result.
 
 ## 11. Scope note
 
